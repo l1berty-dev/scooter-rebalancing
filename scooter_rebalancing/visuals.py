@@ -184,27 +184,44 @@ def city_map(state, focus=None):
     return fig
 
 
-def fleet_chart(rows, recommended):
+def fleet_chart(rows, recommended, metric="time"):
+    """Independent fleet trials, with explicit incomplete outcomes and deadline."""
+    if metric not in ("time", "distance"):
+        raise ValueError("Fleet chart metric must be time or distance")
     labels = [str(row["vans"]) for row in rows]
+    completed = [row["makespan"] is not None and row["remaining_imbalance"] == 0 for row in rows]
+    values = ([row["makespan"] if done else None for row, done in zip(rows, completed)]
+              if metric == "time" else [row["total_distance"] for row in rows])
+    outcomes = ["Incomplete" if not done else "On time" if row["deadline_met"] else "Late"
+                for row, done in zip(rows, completed)]
+    colors = ["#176d61" if row["vans"] == recommended else
+              "#8c3146" if not done else "#975a26" if not row["deadline_met"] else "#95aeba"
+              for row, done in zip(rows, completed)]
+    text = [(f'{value:.1f} {"min" if metric == "time" else "km"}' if value is not None else "Incomplete")
+            + (" · incomplete" if metric == "distance" and not done else "")
+            for value, done in zip(values, completed)]
+    unit = "min" if metric == "time" else "km"
     fig = go.Figure(go.Bar(
-        x=labels, y=[row["makespan"] for row in rows], width=.48,
-        marker_color=["#176d61" if row["vans"] == recommended else "#95aeba" for row in rows],
-        text=[f'{row["makespan"]:.1f} min' if row["makespan"] is not None else "" for row in rows],
+        x=labels, y=values, width=.48, marker_color=colors, text=text,
+        customdata=outcomes,
         textposition="outside", cliponaxis=False,
-        hovertemplate="%{x} vans · %{y:.2f} min<extra></extra>"))
+        hovertemplate="%{x} vans<br>%{y:.2f} " + unit + "<br>%{customdata}<extra></extra>"))
     deadline = rows[0].get("deadline", 0) if rows else 0
-    longest_run = max((row["makespan"] or 0 for row in rows), default=0)
-    # Keep bars readable when the deadline is far beyond the observed makespans.
-    deadline_in_view = 0 < deadline <= longest_run * 1.25
-    ymax = max(deadline if deadline_in_view else 0, longest_run, 1)
-    if deadline_in_view:
+    ymax = max([v for v in values if v is not None] + [1])
+    if metric == "time" and deadline > 0:
+        ymax = max(ymax, deadline)
         fig.add_hline(
             y=deadline, line_color="#975a26", line_dash="dash",
             annotation_text=f"{deadline:g} min deadline", annotation_position="top right",
         )
-    fig.update_layout(height=275, margin=dict(t=16, r=18, b=34, l=50),
+        for label, done in zip(labels, completed):
+            if not done:
+                fig.add_annotation(x=label, y=ymax * .03, text="Incomplete", showarrow=False,
+                                   font=dict(color="#8c3146", size=11))
+    fig.update_layout(height=300, margin=dict(t=24, r=14, b=38, l=48),
                       paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
-                      xaxis=dict(title="Fleet size", type="category", fixedrange=True),
-                      yaxis=dict(title="Minutes", gridcolor="#dce6ea", range=[0, ymax * 1.18], fixedrange=True),
+                      xaxis=dict(title="Vans", type="category", fixedrange=True),
+                      yaxis=dict(title="Minutes" if metric == "time" else "Kilometres", gridcolor="#dce6ea",
+                                 range=[0, ymax * 1.18], fixedrange=True),
                       font=dict(family=CHART_FONT, color="#142d3b"))
     return fig

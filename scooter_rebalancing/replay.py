@@ -8,12 +8,18 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
+from math import isclose
 from pathlib import Path
 
 from .shared import solution_from_report
+from .reporting import _matches_execution
 
 VISUALIZER = Path(__file__).resolve().parents[1] / "shared" / "vizualizator.html"
 PERIOD_KEYS = ("morning", "daytime", "evening", "night")
+
+
+class ReplayUnsupported(ValueError):
+    """The simulation history is outside the supplied replay format's features."""
 
 
 def _internal_case(scenario):
@@ -29,11 +35,6 @@ def _internal_case(scenario):
             edges.append(dict(id=f'{road["id"]}~', **{"from": road["v"], "to": road["u"]},
                               distance_km=road["km"], travel_minutes=dict(times)))
     trucks = scenario.get("truck_ids", [f"V{i + 1}" for i in range(len(scenario["starts"]))])
-    events = []
-    for road in scenario["roads"]:
-        if road.get("blocked"):
-            # The evaluator needs a positive closure time. The viewer uses the same value for manual closures.
-            events.append(dict(at_minute=0.001, edge_ids=_both(road["id"], scenario)))
     return dict(
         version=2, id=scenario["name"], difficulty="demo", period=period, day_type="weekday",
         deadline_minutes=scenario["deadline"], synthetic=True, distance_model="weighted_graph",
@@ -43,7 +44,7 @@ def _internal_case(scenario):
                        available=z["current"], target=z["target"]) for z in scenario["zones"]],
         trucks=[dict(id=tid, start_node_id=node, capacity=10, initial_load=0)
                 for tid, node in zip(trucks, scenario["starts"])],
-        events=events,
+        events=[],
     )
 
 
@@ -52,12 +53,12 @@ def _both(road_id, scenario):
 
 
 def _closures(report):
-    """Scheduled and manual closures. The viewer cannot reopen a road, so reopenings are reported."""
+    """Collect closures and detect reopenings unsupported by the benchmark format."""
     scenario = report["scenario"]
     changes = [dict(time=e["time"], road=e["road"], blocked=e["blocked"]) for e in scenario.get("events", [])]
     changes += report.get("manual_road_changes", [])
     reopened = sorted({c["road"] for c in changes if not c["blocked"]})
-    closures = [c for c in changes if c["blocked"] and c["road"] not in reopened]
+    closures = [c for c in changes if c["blocked"]]
     return closures, reopened
 
 
@@ -66,14 +67,20 @@ def replay_inputs(report):
     if not report["finished"]:
         raise ValueError("Finish the run to replay it in the benchmark visualizer.")
     scenario = report["scenario"]
-    if report["period"] != scenario["period"]:
-        raise ValueError("The traffic period changed during this run, so it cannot be replayed from one case file.")
+    if (report["period"] != scenario["period"]
+            or any(event["type"] == "Traffic update" for event in report["events"])):
+        raise ReplayUnsupported("The traffic period changed during this run, so it cannot be replayed from one case file.")
     closures, reopened = _closures(report)
+    if reopened:
+        raise ReplayUnsupported("Roads were reopened during this run. The benchmark format only supports permanent closures. Your simulation results remain available in JSON and CSV.")
+    if (any(change["time"] <= 0 for change in closures)
+            or any(road.get("blocked") for road in scenario["roads"])):
+        raise ReplayUnsupported("The benchmark format cannot represent roads closed at the start of the run. Download the report for the actual history.")
     source = scenario.get("source_case")
     if isinstance(source, dict) and source.get("version") == 2:
         case = deepcopy(source)
         solution = solution_from_report(source, report)
-        manual = [c for c in report.get("manual_road_changes", []) if c["blocked"] and c["road"] not in reopened]
+        manual = report.get("manual_road_changes", [])
         for change in manual:
             case["events"].append(dict(at_minute=change["time"], edge_ids=[change["road"]]))
     else:
@@ -83,9 +90,8 @@ def replay_inputs(report):
         solution = _internal_solution(case, report)
     case["events"].sort(key=lambda event: event["at_minute"])
     note = ""
-    if reopened:
-        note = ("The viewer cannot reopen roads, so these reopened roads are shown as open: "
-                + ", ".join(reopened) + ".")
+    if report.get("manual_road_changes"):
+        note = "Checked against a modified case with your manual road closures, not the original benchmark input."
     return case, solution, note
 
 
@@ -147,6 +153,12 @@ def prefilled_html(case, solution, reroutes, source=None):
 
 
 def verify(report):
-    """Check a finished run with the supplied evaluator. Returns (evaluation, case, solution) or raises."""
+    """Verify the actual history, not just a feasible route or matching fleet totals."""
     case, solution, note = replay_inputs(report)
-    return check(case, solution), case, solution, note
+    evaluation = check(case, solution)
+    metrics = report["metrics"]
+    if (not isclose(evaluation["distance_km"], metrics["total_distance"], rel_tol=0, abs_tol=1e-8)
+            or not isclose(evaluation["makespan_minutes"], metrics["last_activity"], rel_tol=0, abs_tol=1e-8)
+            or not _matches_execution(report, evaluation, case)):
+        raise ValueError("The evaluator replay differs from this run. Its format cannot reproduce waiting between stops. Download the report for the actual history.")
+    return evaluation, case, solution, note

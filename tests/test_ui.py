@@ -75,9 +75,9 @@ def test_original_case_names_and_always_visible_speed_controls():
     app = open_app()
     assert "easy_daytime_s11" in app.selectbox(key="shared_case").options
     assert any(heading.value == "easy_daytime_s11" for heading in app.subheader)
-    assert not any(expander.select_slider for expander in app.expander)
+    assert not any(expander.slider for expander in app.expander)
     app.button(key="step_sim").click().run()
-    app.select_slider(key="speed").set_value(10).run()
+    app.slider(key="speed").set_value(10.0).run()
     assert app.session_state["speed"] == 10
     assert app.session_state["engine"].time == 1
     app.selectbox(key="shared_case").set_value("edge_closure_detour").run()
@@ -131,16 +131,15 @@ def test_partial_run_offers_report_and_plan_with_next_stop():
 
 def test_manual_closure_is_checked_and_replayable():
     app = open_app()
-    app.selectbox(key="dataset").set_value("Internal").run()
-    app.selectbox(key="benchmark_choice").set_value("Road closure").run()
-    for _ in range(7):
-        app.button(key="step_sim").click().run()
-    app.selectbox(key="road_selection").set_value("R03").run()
+    app.selectbox(key="shared_case").set_value("edge_closure_detour").run()
+    app.button(key="step_sim").click().run()
+    app.selectbox(key="road_selection").set_value("D_B").run()
     app.button(key="block_road").click().run()
     app.button(key="finish_sim").click().run()
     engine = app.session_state["engine"]
-    assert engine.reroutes and engine.reroutes[0]["closed_edge_ids"] == ["R03"]
+    assert engine.manual_road_changes == [dict(time=1, road="D_B", blocked=True)]
     assert "Replay in benchmark viewer (HTML)" in {button.proto.label for button in app.get("download_button")}
+    assert any("modified case" in item.value for item in app.caption)
     assert not app.exception
 
 def test_route_focus_hides_other_routes():
@@ -149,3 +148,73 @@ def test_route_focus_hides_other_routes():
     assert app.session_state["route_focus"] == "v0"
     app.radio(key="route_focus").set_value("none").run()
     assert not app.exception
+
+
+def test_fine_speed_adjustment_keeps_paused_progress():
+    app = open_app()
+    app.button(key="step_sim").click().run()
+    for speed in (0.1, 0.5, 1.7, 29.9, 30.0):
+        app.slider(key="speed").set_value(speed).run()
+        assert app.session_state["speed"] == speed
+        assert app.session_state["engine"].time == 1
+    assert not app.exception
+
+
+def test_delayed_run_does_not_show_a_false_evaluator_success():
+    app = open_app()
+    app.selectbox(key="dataset").set_value("Internal").run()
+    app.selectbox(key="benchmark_choice").set_value("Road closure").run()
+    app.button(key="finish_sim").click().run()
+    assert not any("shared benchmark evaluator" in item.value for item in app.success)
+    assert any("differs from this run" in item.value for item in app.warning)
+    assert "Replay in benchmark viewer (HTML)" not in {b.proto.label for b in app.get("download_button")}
+    assert "Download report (JSON)" in {b.proto.label for b in app.get("download_button")}
+
+
+def test_original_planner_is_the_only_dashboard_method():
+    app = open_app()
+    assert not [widget for widget in app.selectbox if widget.key == "algorithm"]
+    assert app.session_state["engine"].algorithm == "Greedy + Hill Climbing"
+    assert app.session_state["engine"].time == 0
+    app.button(key="finish_sim").click().run()
+    assert app.session_state["engine"].metrics()["deadline_met"]
+    assert not app.exception
+
+
+def test_reopening_explains_export_limit_without_an_error_warning():
+    app = open_app()
+    app.selectbox(key="shared_case").set_value("edge_closure_detour").run()
+    app.button(key="step_sim").click().run()
+    app.selectbox(key="road_selection").set_value("X_D").run()
+    app.button(key="reopen_road").click().run()
+    app.button(key="finish_sim").click().run()
+    assert app.session_state["engine"].status == "Balanced"
+    assert not any("reopen" in item.value.lower() for item in app.warning)
+    assert any("permanent closures" in item.value for item in app.caption)
+    assert "Download report (JSON)" in {b.proto.label for b in app.get("download_button")}
+    assert "Replay in benchmark viewer (HTML)" not in {b.proto.label for b in app.get("download_button")}
+    assert not app.exception
+
+
+def test_fleet_comparison_leads_with_a_recommendation_and_why():
+    app = open_app()
+    app.selectbox(key="dataset").set_value("Internal").run()
+    app.selectbox(key="benchmark_choice").set_value("Heavy traffic").run()
+    app.button(key="compare_fleets").click().run()
+    html = "\n".join(item.value for item in app.get("html"))
+    assert "4 vans are enough" in html
+    assert "65.9 min late" in html and "no improvement" in html
+    table = next(frame.value for frame in app.dataframe if "Deadline margin (min)" in frame.value.columns)
+    assert list(table["Vans"]) == [2, 3, 4, 5]
+    assert table.loc[2, "Deadline margin (min)"] == 60.7
+    assert len(app.get("plotly_chart")) == 2
+    assert any("excludes live changes" in caption.value for caption in app.caption)
+    assert app.session_state["engine"].time == 0
+    assert not app.exception
+
+
+def test_fleet_comparison_empty_state_explains_the_decision():
+    app = open_app()
+    assert any(heading.value == "How many vans do you need?" for heading in app.subheader)
+    assert app.button(key="compare_fleets").label == "Compare 2–5 vans"
+    assert any("smallest tested fleet" in caption.value for caption in app.caption)

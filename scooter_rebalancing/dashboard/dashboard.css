@@ -379,6 +379,54 @@ button:focus-visible,
     margin: 0;
 }
 
+.fleet-verdict {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-left: 4px solid var(--accent);
+    border-radius: .4rem;
+    padding: 1.1rem 1.3rem;
+    color: var(--ink);
+    font-family: var(--font);
+}
+
+.fleet-verdict h2 {
+    margin: 0 0 .4rem;
+    padding: 0;
+    color: var(--ink);
+    font-size: clamp(1.35rem, 2.5vw, 1.9rem);
+    font-weight: 700;
+}
+
+.fleet-verdict p {
+    max-width: 75ch;
+    margin: .25rem 0;
+    color: var(--quiet);
+}
+
+.fleet-late { border-left-color: #975a26; }
+.fleet-incomplete { border-left-color: #8c3146; }
+
+.fleet-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .8rem clamp(1.3rem, 4vw, 4rem);
+    margin: 1rem 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.fleet-metrics dt { color: var(--quiet); font-size: .82rem; }
+.fleet-metrics dd { margin: .15rem 0 0; font-size: 1.45rem; font-weight: 700; }
+.fleet-metrics small { font-size: .85rem; font-weight: 500; }
+.fleet-verdict .fleet-extra { padding-top: .65rem; border-top: 1px solid var(--rule); }
+
+@media (max-width: 840px) {
+    .st-key-fleet_charts > [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+    .st-key-fleet_charts > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+        flex: 1 0 100%;
+        min-width: 0;
+    }
+}
+
 @media (max-width: 1150px) {
     .st-key-dispatch_layout > [data-testid="stHorizontalBlock"] {
         gap: .8rem;

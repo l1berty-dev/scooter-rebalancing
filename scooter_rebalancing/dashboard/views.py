@@ -5,28 +5,31 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
-from ..replay import prefilled_html, verify
+from ..replay import ReplayUnsupported, prefilled_html, verify
 from ..reporting import PLAN_COLUMNS, allocation_plan
-from ..visuals import BALANCED, CLOSED_ROAD, DEFICIT, HEAVY_TRAFFIC, SURPLUS, fleet_chart, van_color
+from ..visuals import BALANCED, CLOSED_ROAD, DEFICIT, HEAVY_TRAFFIC, SURPLUS, van_color
 from . import livemap, session
 from .controls import render_road_controls
 from .results import render_downloads, render_route_sheets
+from .fleet import render_fleet_comparison
 
 state = st.session_state
 
 
 def _verification(engine):
     """Evaluator check of a finished run, cached for reruns of the same state."""
-    key = (id(engine), round(engine.time, 9), len(engine.events), len(engine.manual_road_changes))
+    key = ("export-status-v2", state.run_id, round(engine.time, 9), len(engine.events), len(engine.manual_road_changes))
     cached = state.get("verification")
     if cached and cached[0] == key:
         return cached[1]
     result = None
     if engine.finished:
         try:
-            evaluation, case, solution, _ = verify(engine.report())
+            evaluation, case, solution, note = verify(engine.report())
             result = dict(evaluation=evaluation, html=prefilled_html(case, solution, engine.report()["reroutes"]),
-                          name=case["id"])
+                          name=case["id"], note=note)
+        except ReplayUnsupported as exc:
+            result = dict(unsupported=str(exc))
         except (ValueError, KeyError) as exc:
             result = dict(error=str(exc))
     state.verification = (key, result)
@@ -73,11 +76,15 @@ def render_summary(snap):
                        f'{result["distance_km"]:.2f} km · {result["makespan_minutes"]:.2f} min')
         else:
             st.warning("The shared evaluator reports an incomplete solution.")
+        if check["note"]:
+            st.caption(check["note"])
         st.download_button("Replay in benchmark viewer (HTML)", check["html"], file_name=f'{check["name"]}.replay.html',
                            mime="text/html", key="download_replay", on_click="ignore", width="stretch",
                            help="The other team's visualizer with this run preloaded. Opens offline in any browser.")
+    elif check and "unsupported" in check:
+        st.caption(f'Benchmark viewer export: {check["unsupported"]}')
     elif check and "error" in check:
-        st.caption(f'Shared evaluator: {check["error"]}')
+        st.warning(f'Benchmark replay unavailable: {check["error"]}')
 
 
 def map_panel(snap):
@@ -97,8 +104,8 @@ def map_panel(snap):
         st.radio("Routes on map", options, key="route_focus", horizontal=True,
                  format_func=lambda value: {"all": "All vans", "none": "Hide routes"}.get(value, value),
                  help="Show the remaining route of one van to read busy maps more easily.")
-        livemap.render(session.map_html())
-        st.caption("Lines: routes still ahead · dashed rings: next stops · cells under a van: its load. Hover for details.")
+        livemap.render(session.map_html(), state.run_id, session.map_road_click)
+        st.caption("Click a road to close it; click it again to reopen. Arrows mark the direction on one-way roads. Hover for details.")
         items = [f'<span><i class="swatch" style="background:{color}"></i>{label}</span>'
                  for label, color in (("Surplus +", SURPLUS), ("Deficit −", DEFICIT), ("Balanced", BALANCED))]
         items.extend([
@@ -155,25 +162,3 @@ def render_dispatch():
         render_downloads(state.engine, snap)
     with log:
         event_table(snap)
-
-
-def render_fleet_comparison():
-    benchmark = state.engine.original
-    st.subheader("Compare fleet sizes")
-    st.caption(f'Same starting stock, roads and {benchmark["deadline"]:g}-minute deadline for two to five vans.')
-    st.button("Compare fleets", key="compare_fleets", type="primary", on_click=session.run_fleet)
-    if state.fleet_result is not None:
-        comparisons, recommended = state.fleet_result
-        if recommended:
-            st.success(f"Smallest fleet to meet the deadline: {recommended} vans.")
-        else:
-            st.warning("None of the tested fleets resolves every deficit by the deadline.")
-        if any(row["makespan"] is not None for row in comparisons):
-            st.plotly_chart(fleet_chart(comparisons, recommended), key="fleet_chart", theme=None,
-                            config={"displayModeBar": False})
-        st.dataframe(pd.DataFrame([{"Vans": r["vans"], "Makespan (min)": r["makespan"],
-                                    "Distance (km)": round(r["total_distance"], 2),
-                                    "Remaining deficit": r["remaining_imbalance"],
-                                    "Deadline met": r["deadline_met"],
-                                    "Utilization (%)": round(r["fleet_utilization"], 1)}
-                                   for r in comparisons]), hide_index=True, width="stretch")

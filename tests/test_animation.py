@@ -14,7 +14,8 @@ def test_timeline_starts_at_the_current_state_and_does_not_advance_the_engine():
     van = data["vans"][0]
     assert van["load"] == 8 and van["segments"][0]["road"] == "R02" and van["segments"][0]["t0"] < 7
     assert all(segment["road"] != "R03" for v in data["vans"] for segment in v["segments"])
-    assert data["finish"] > 7 and data["reroutes"] == []
+    assert data["finish"] > 7
+    assert data["reroutes"] and all(event["t"] > 7 for event in data["reroutes"])
     stock = {n["id"]: n["stock"] for n in data["nodes"]}
     for v in data["vans"]:
         for stop in v["stops"]:

@@ -6,12 +6,14 @@ built once per playback segment and cached in the session.
 """
 import json
 import time
+from pathlib import Path
 
 import streamlit.components.v1 as components
 
 from ..animation import scene
 
 MAP_HEIGHT = 480
+_map_component = components.declare_component("dispatch_map", path=Path(__file__).with_name("map_component"))
 
 
 def _json(value):
@@ -22,13 +24,16 @@ def map_html(data):
     return TEMPLATE.replace("__SCENE__", _json(data)).replace("__HEIGHT__", str(MAP_HEIGHT))
 
 
-def build(engine, start=None, end=None, rate=0.0, focus="all", server_clock=False):
+def build(engine, start=None, end=None, rate=0.0, focus="all", server_clock=False, run_id=None):
     wall = time.time() * 1000 if server_clock else None
-    return map_html(scene(engine, start=start, end=end, rate=rate, focus=focus, wall_ms=wall))
+    data = scene(engine, start=start, end=end, rate=rate, focus=focus, wall_ms=wall)
+    data["run_id"] = run_id
+    return map_html(data)
 
 
-def render(html):
-    components.html(html, height=MAP_HEIGHT, scrolling=False)
+def render(html, run_id, on_change):
+    return _map_component(html=html, run_id=run_id, height=MAP_HEIGHT,
+                          key="dispatch_map", default=None, on_change=on_change)
 
 
 TEMPLATE = r"""<!DOCTYPE html>
@@ -43,7 +48,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   #tip b { color: #ffffff; }
 </style></head>
 <body>
-<canvas id="map"></canvas>
+<canvas id="map" role="img" aria-label="Road network. Click a road to close or reopen it. The road selector below offers the same controls."></canvas>
 <div id="tip"></div>
 <script>
 "use strict";
@@ -57,7 +62,8 @@ const NODES = {}; S.nodes.forEach(n => NODES[n.id] = n);
 const stations = S.nodes.filter(n => n.station);
 const dense = stations.length > 24;
 const loadedAt = performance.now();
-let W = 0, H = 0, view = null, lastT = null, effects = [], mouse = null;
+let W = 0, H = 0, view = null, lastT = null, effects = [], mouse = null, pendingRoad = null;
+let clickSequence = 0;
 
 // Reverse roads share a pair of lanes; remember which pairs have both directions.
 const pairs = new Set(S.roads.map(r => r.u + "|" + r.v));
@@ -144,10 +150,16 @@ function drawGrid() {
 }
 function drawRoads(blocked, now) {
   const pulse = 0.6 + 0.4 * Math.sin(now / 280);
+  const hovered = mouse ? roadAt(mouse) : null;
   S.roads.forEach(r => {
     const a = view.p(NODES[r.u]), b = view.p(NODES[r.v]);
     const [p, q] = twoWay(r) ? lane(a, b, 2.6) : [a, b];
     const closed = blocked.has(r.id);
+    if ((hovered && hovered.id === r.id) || pendingRoad === r.id) {
+      ctx.save(); ctx.strokeStyle = pendingRoad === r.id ? "#f5b54a" : "#e3eef4";
+      ctx.globalAlpha = 0.3; ctx.lineWidth = 12; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke(); ctx.restore();
+    }
     ctx.save();
     if (closed) {
       ctx.strokeStyle = CLOSED; ctx.lineWidth = 3; ctx.setLineDash([7, 5]);
@@ -351,9 +363,36 @@ function drawHud(t, stock) {
 }
 
 // ---------- hover ----------
+function roadAt(point) {
+  if (!view || S.nodes.some(n => dist(view.p(n), point) <= (n.station ? view.r + 3 : 5))) return null;
+  let best = null, bestD = 8;
+  S.roads.forEach(r => {
+    const a = view.p(NODES[r.u]), b = view.p(NODES[r.v]);
+    const [p, q] = twoWay(r) ? lane(a, b, 2.6) : [a, b];
+    const dx = q.x - p.x, dy = q.y - p.y, length2 = dx * dx + dy * dy || 1;
+    const k = Math.max(0, Math.min(1, ((point.x - p.x) * dx + (point.y - p.y) * dy) / length2));
+    const d = Math.hypot(point.x - p.x - k * dx, point.y - p.y - k * dy);
+    if (d < bestD) { bestD = d; best = r; }
+  });
+  return best;
+}
 canvas.addEventListener("mousemove", e => { const b = canvas.getBoundingClientRect(); mouse = { x: e.clientX - b.left, y: e.clientY - b.top }; });
 canvas.addEventListener("mouseleave", () => { mouse = null; tip.style.display = "none"; });
+canvas.addEventListener("click", e => {
+  if (pendingRoad) return;
+  const box = canvas.getBoundingClientRect();
+  const road = roadAt({ x: e.clientX - box.left, y: e.clientY - box.top });
+  if (!road) return;
+  pendingRoad = road.id;
+  window.parent.postMessage({ type: "scooter:road", run_id: S.run_id, road: road.id,
+    blocked: !blockedAt(simTime()).has(road.id),
+    event_id: Date.now() + "-" + Math.random() + "-" + (++clickSequence) }, "*");
+});
+window.addEventListener("message", e => {
+  if (e.source === window.parent && e.data && e.data.type === "scooter:ack") pendingRoad = null;
+});
 function hover(t, stock, states, blocked) {
+  canvas.style.cursor = pendingRoad ? "wait" : mouse && roadAt(mouse) ? "pointer" : "default";
   if (!mouse) return;
   let html = null;
   S.vans.forEach((v, i) => {
@@ -369,14 +408,8 @@ function hover(t, stock, states, blocked) {
                      : `<b>${n.id}</b> · junction`;
   });
   if (!html) {
-    let best = null, bestD = 6;
-    S.roads.forEach(r => {
-      const a = view.p(NODES[r.u]), b = view.p(NODES[r.v]), dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1;
-      const k = Math.max(0, Math.min(1, ((mouse.x - a.x) * dx + (mouse.y - a.y) * dy) / L2));
-      const d = Math.hypot(mouse.x - a.x - k * dx, mouse.y - a.y - k * dy);
-      if (d < bestD) { bestD = d; best = r; }
-    });
-    if (best) html = `<b>${best.id}</b> · ${blocked.has(best.id) ? "closed" : "open"}<br>${NODES[best.u].label} → ${NODES[best.v].label}<br>${best.km.toFixed(2)} km · ${best.minutes.toFixed(2)} min · traffic ×${best.traffic.toFixed(2)}`;
+    const best = roadAt(mouse);
+    if (best) html = `<b>${best.id}</b> · ${blocked.has(best.id) ? "closed" : "open"}<br>${NODES[best.u].label} ${S.directed ? "→" : "↔"} ${NODES[best.v].label}<br>${best.km.toFixed(2)} km · ${best.minutes.toFixed(2)} min · traffic ×${best.traffic.toFixed(2)}<br><b>${pendingRoad ? "Updating road…" : blocked.has(best.id) ? "Click to reopen" : "Click to close"}</b>`;
   }
   if (!html) { tip.style.display = "none"; return; }
   tip.innerHTML = html; tip.style.display = "block";

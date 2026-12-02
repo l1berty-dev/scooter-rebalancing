@@ -3,7 +3,6 @@
 import streamlit as st
 
 from ..city import PERIODS, SCENARIOS
-from ..engine import ALGORITHMS
 from . import session
 
 state = st.session_state
@@ -26,8 +25,6 @@ def render_sidebar():
             st.selectbox("Provided case", cases,
                          key="shared_case", on_change=session.select_benchmark,
                          help="A fixed input supplied by the benchmark team: city, scooter stock, targets, vans, traffic and closures.")
-        st.selectbox("Algorithm", list(ALGORITHMS), key="algorithm", on_change=session.reset_run,
-                     help="Our planner assigns transfers and finds paths. Hill climbing improves the initial greedy plan. Changing this restarts the case.")
         if state.dataset == "Internal":
             with st.expander("Advanced demonstration settings"):
                 st.selectbox("Traffic and demand period", list(PERIODS), key="period_input", on_change=session.change_period)
@@ -57,9 +54,9 @@ def render_playback():
         step.button("Step +1 min", key="step_sim", on_click=session.step_run,
                     disabled=state.playing or terminal, width="stretch")
         reset.button("Reset", key="reset_sim", on_click=session.reset_run, width="stretch")
-        speed.select_slider("Playback speed", options=[1, 3, 10, 30], value=3, key="speed", on_change=session.change_speed,
-                            format_func=lambda value: f"{value} min/s",
-                            help="Simulated minutes per real second. Changing speed keeps your current progress.")
+        speed.slider("Playback speed (min/s)", min_value=0.1, max_value=30.0, value=3.0, step=0.1,
+                     key="speed", on_change=session.change_speed, format="%.1f",
+                     help="Simulated minutes per real second, in steps of 0.1. Use the arrow keys for fine adjustments. Changing speed keeps your progress.")
 
 
 def render_road_controls(snap):

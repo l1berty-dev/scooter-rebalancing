@@ -40,21 +40,32 @@ def route_sheet_csv(report):
     return stream.getvalue()
 
 
-def _matches_execution(report, evaluation):
+def _matches_execution(report, evaluation, case=None):
     """Fleet aggregates alone can hide a waiting van's shifted stop times."""
     sheets = {sheet["van"]: sheet for sheet in report["route_sheets"]}
     replays = {route["truck_id"]: route for route in evaluation["routes"]}
     if sheets.keys() != replays.keys():
         return False
-    stations = {station["node_id"]: station["id"]
-                for station in report["scenario"]["source_case"]["stations"]}
+    case = case if case is not None else report["scenario"]["source_case"]
+    stations = {station["node_id"]: station["id"] for station in case["stations"]}
+    roads = {(edge["from"], edge["to"]): edge["id"] for edge in case["edges"]}
+    originals = {road["id"]: road for road in report["scenario"]["roads"]}
     for van, sheet in sheets.items():
         replay = replays[van]
+        if (sheet["final_load"] != replay["load"]
+                or not isclose(sheet["km"], replay["distance_km"], rel_tol=0, abs_tol=1e-8)):
+            return False
         if (len(sheet["traversals"]) != len(replay["traversals"])
                 or len(sheet["services"]) != len(replay["visits"])):
             return False
         for actual, expected in zip(sheet["traversals"], replay["traversals"]):
-            if (actual["road"] != expected["edge_id"]
+            recorded_id = actual["road"]
+            if not report["scenario"].get("directed"):
+                original_road = originals.get(recorded_id)
+                if original_road is not None and actual["u"] == original_road["v"]:
+                    recorded_id += "~"
+            if (recorded_id != expected["edge_id"]
+                    or roads.get((actual["u"], actual["v"])) != expected["edge_id"]
                     or not isclose(actual["entered"], expected["depart_minute"], rel_tol=0, abs_tol=1e-8)
                     or not isclose(actual["arrived"], expected["arrive_minute"], rel_tol=0, abs_tol=1e-8)):
                 return False
@@ -64,6 +75,9 @@ def _matches_execution(report, evaluation):
                     or actual["load_after"] != expected["load_after"]
                     or not isclose(actual["time"], expected["at_minute"], rel_tol=0, abs_tol=1e-8)):
                 return False
+    for station in case["stations"]:
+        if report["final_inventory"][station["node_id"]] != evaluation["final_stock"][station["id"]]:
+            return False
     return True
 
 
@@ -76,7 +90,8 @@ def evaluated_solution(report):
         return None, None, "Finish the run to verify a solution against the original input."
     if report["status"] != "Balanced" or not report["metrics"]["deadline_met"]:
         return None, None, "This run did not complete all deliveries within the deadline."
-    if (report["period"].lower() != case["period"]
+    if (any(event["type"] == "Traffic update" for event in report["events"])
+            or report["period"].lower() != case["period"]
             or not isclose(report["deadline"], case["deadline_minutes"], abs_tol=1e-9)):
         return None, None, "The period or deadline differs from the original input."
 

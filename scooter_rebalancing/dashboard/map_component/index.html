@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><style>
+html, body { margin: 0; overflow: hidden; background: #122a3a; }
+iframe { display: block; width: 100%; border: 0; }
+</style></head>
+<body>
+<iframe id="network" title="Interactive road network" sandbox="allow-scripts allow-same-origin"></iframe>
+<script>
+"use strict";
+const network = document.getElementById("network");
+let html = null, runId = null;
+function streamlit(type, data) {
+  window.parent.postMessage({ isStreamlitMessage: true, type, ...data }, "*");
+}
+window.addEventListener("message", event => {
+  const message = event.data;
+  if (!message || typeof message !== "object") return;
+  if (event.source === window.parent && message.type === "streamlit:render") {
+    const args = message.args;
+    runId = args.run_id;
+    network.style.height = args.height + "px";
+    streamlit("streamlit:setFrameHeight", { height: args.height });
+    if (html !== args.html) {
+      html = args.html;
+      network.srcdoc = html;
+    } else {
+      network.contentWindow.postMessage({ type: "scooter:ack" }, "*");
+    }
+  } else if (event.source === network.contentWindow && message.type === "scooter:road"
+      && message.run_id === runId) {
+    streamlit("streamlit:setComponentValue", { value: {
+      run_id: message.run_id, event_id: message.event_id, road: message.road, blocked: message.blocked
+    }, dataType: "json" });
+  }
+});
+streamlit("streamlit:componentReady", { apiVersion: 1 });
+</script>
+</body>
+</html>

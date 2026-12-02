@@ -2,6 +2,7 @@
 
 import json
 from time import monotonic
+from uuid import uuid4
 
 import streamlit as st
 
@@ -23,6 +24,7 @@ def shared_index():
 
 def activate(scenario):
     state.engine = Engine(scenario, state.algorithm)
+    state.run_id = uuid4().hex
     state.playing = False
     state.period_input = scenario["period"]
     state.fleet_result = None
@@ -31,6 +33,9 @@ def activate(scenario):
     state.config_seed = scenario["seed"]
     state.pop("road_selection", None)
     state.pop("error", None)
+    state.pop("map_event", None)
+    state.pop("map_cache", None)
+    state.pop("verification", None)
 
 
 def select_benchmark():
@@ -75,6 +80,7 @@ def import_uploaded():
 
 
 def change_period():
+    update_playback()
     state.engine.set_period(state.period_input)
 
 
@@ -83,7 +89,13 @@ def reset_run():
 
 
 def toggle_run():
-    state.playing = not state.playing
+    if state.playing:
+        update_playback()
+        state.playing = False
+        return
+    if state.engine.finished:
+        return
+    state.playing = True
     state.last_tick = monotonic()
     state.play_speed = state.speed
     state.play_started = state.last_tick
@@ -95,7 +107,7 @@ def update_playback():
         return False
     now = monotonic()
     elapsed = now - state.last_tick
-    if elapsed > 0.025:
+    if elapsed > 0:
         state.engine.advance(elapsed * state.get("play_speed", state.speed))
         state.last_tick = now
     if state.engine.finished:
@@ -115,7 +127,7 @@ def change_speed():
 # reruns of one playback segment, or the iframe reloads and the animation restarts.
 def _map_signature(playing):
     engine = state.engine
-    base = (id(engine), len(engine.manual_road_changes), engine.period, state.get("route_focus", "all"))
+    base = (state.run_id, len(engine.manual_road_changes), engine.period, state.get("route_focus", "all"))
     if playing:
         return base + ("play", state.get("play_speed", state.speed), state.get("play_started"))
     return base + ("still", round(engine.time, 9), len(engine.events), engine.replannings)
@@ -130,9 +142,9 @@ def map_html():
     focus = state.get("route_focus", "all")
     if playing:
         html = livemap.build(state.engine, end=None, rate=state.get("play_speed", state.speed),
-                             focus=focus, server_clock=True)
+                             focus=focus, server_clock=True, run_id=state.run_id)
     else:
-        html = livemap.build(state.engine, focus=focus)
+        html = livemap.build(state.engine, focus=focus, run_id=state.run_id)
     state.map_cache = (key, html)
     return html
 
@@ -142,19 +154,35 @@ def step_run():
     engine = state.engine
     # Animate the minute over 0.6 s from the state before it.
     html = livemap.build(engine, start=engine.time, end=engine.time + 1.0, rate=1 / 0.6,
-                         focus=state.get("route_focus", "all"))
+                         focus=state.get("route_focus", "all"), run_id=state.run_id)
     engine.advance(1.0)
     state.map_cache = (_map_signature(False), html)
 
 
 def finish_run():
+    update_playback()
     state.playing = False
     state.engine.run()
 
 
 def set_road(blocked):
+    update_playback()
     if state.engine.set_road(state.road_selection, blocked):
         state.refresh_controls = True
+
+
+def map_road_click(event=None):
+    """Apply one map action, ignoring old iframe values after reruns or resets."""
+    event = state.get("dispatch_map") if event is None else event
+    if (not isinstance(event, dict) or event.get("run_id") != state.run_id
+            or not isinstance(event.get("event_id"), str) or not event["event_id"]
+            or event["event_id"] == state.get("map_event")
+            or event.get("road") not in state.engine.roads
+            or not isinstance(event.get("blocked"), bool)):
+        return
+    state.map_event = event["event_id"]
+    state.road_selection = event["road"]
+    set_road(event["blocked"])
 
 
 def run_fleet():
@@ -170,6 +198,11 @@ def available_datasets():
 
 def initialize():
     if "engine" in state:
+        if state.algorithm != HILL or hasattr(state.engine, "settings"):
+            state.algorithm = HILL
+            activate(state.engine.original)
+        if "run_id" not in state:
+            state.run_id = uuid4().hex
         return
     state.algorithm = HILL
     state.dataset = available_datasets()[0]

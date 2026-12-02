@@ -31,13 +31,17 @@ python -m streamlit run app.py
 
 On Windows PowerShell, use `py -3.12 -m venv .venv`, then run the last two commands with `.\.venv\Scripts\python.exe` in place of `python`. Open the URL printed by Streamlit.
 
-The app starts with **Benchmark v2**, using the supplied `easy_daytime_s11` input. Click **Run to end** to solve it or **Play** to follow the vans. Playback speed is always visible beside Play, Run to end, Step and Reset. The sidebar selects the scenario and algorithm; supplied cases retain their original IDs. **Our demo scenarios** contains our extra examples; its collapsed advanced settings include the traffic period, stock, fleet size and reproducibility seed. Provided cases use their fixed input files and need no seed setting. 
+The app starts with **Benchmark v2**, using the supplied `easy_daytime_s11` input. Click **Run to end** to solve it or **Play** to follow the vans. Playback speed is always visible beside Play, Run to end, Step and Reset. The sidebar selects the scenario; the planner uses Greedy + Hill Climbing; supplied cases retain their original IDs. **Our demo scenarios** contains our extra examples; its collapsed advanced settings include the traffic period, stock, fleet size and reproducibility seed. Provided cases use their fixed input files and need no seed setting.
 
 The dashboard has two tabs. **Simulation** shows the animated road map, the four results the brief asks for (remaining deficit, metric 1: last van finishes, metric 2: total distance, deadline) and, below the map, the **Allocation plan** (which van serves which station, how many scooters, done/next/planned), the **Route sheets** (actual roads, times and distances, with JSON and CSV downloads) and the **Event log**. **Fleet comparison** runs the same case with two to five vans.
 
-After a run finishes, the supplied evaluator replays it and the app shows "Checked by the shared benchmark evaluator" with its distance and time. **Replay in benchmark viewer (HTML)** downloads the benchmark team's visualizer with this run, our solution and our replan log preloaded; it opens offline. Manual closures are added to the replayed case at their minute.
+In **Fleet comparison**, click **Compare 2–5 vans**. The result names the smallest tested fleet that finishes every delivery on time, shows its finish time and deadline margin, explains why the next smaller fleet fails and what an extra van changes. A table and separate time/distance charts show all four options. Incomplete runs have no finish time; an already balanced city needs no transfers. These are independent runs of the original scenario, including its scheduled closures but excluding live road and period changes. The active simulation keeps its progress. Additional starting positions are fixed, not optimized, and a changed fleet size is a what-if simulation rather than an official score for the unchanged benchmark.
 
-The map is drawn on a canvas. Each Play, Step or road change runs a copy of the simulator to the end, and the browser animates that timeline: vans move continuously with a ten-cell load gauge, stops flash +n/−n, closures and replans (⟳) are marked. **Routes on map** shows all remaining routes, one van's route or none.
+After a run finishes, the supplied evaluator replays it. The app checks every road entry, arrival, stop, scooter transfer and final inventory against the actual run before showing "Checked by the shared benchmark evaluator". **Replay in benchmark viewer (HTML)** downloads the benchmark team's unchanged visualizer with the verified run preloaded; it opens offline. Manual closures are added at their recorded minute and labelled as a modified case. The benchmark format cannot represent waiting, road reopenings, time-zero closures or traffic period changes. If a run cannot be reproduced exactly, the app explains why and keeps its actual history available as JSON and CSV.
+
+The map is drawn on a canvas. Each Play, Step or road change runs a copy of the simulator to the end, and the browser animates that timeline: vans move continuously with a ten-cell load gauge, stops flash +n/−n, closures and replans (⟳) are marked. **Routes on map** shows all remaining routes, one van's route or none. Hover over a road to highlight it, then click to close it or click again to reopen it. For directed roads, each lane controls its own direction. The road selector below the map offers the same actions. Playback speed ranges from 0.1 to 30.0 simulated minutes per second, in increments of 0.1; use the slider's arrow keys for fine adjustments. Pausing, changing speed and changing a road preserve the elapsed simulation time.
+
+A van already crossing a road finishes that crossing. Its replan marker appears when the changed route takes effect at the next junction; the event log records when the planner calculated the change.
 
 For a live closure, choose **Our demo scenarios**, then **Road closure**. A van already on a road finishes crossing it. The simulator replans from its next junction and keeps the scooters on board. The [demo guide](docs/DEMO_GUIDE.md) specifies which road to close and when. **Fleet comparison** compares two to five vans on the same scenario and shows the smallest fleet that meets the deadline.
 
@@ -54,7 +58,9 @@ python run.py shared-benchmark --jobs 4
 python -m pytest -q
 ```
 
-The [shared v2 results](results/shared_v2/summary.csv) compare the project's two planners on 1,000 cases. Both completed every case by its deadline. Each submitted stop contains explicit road IDs so the supplied evaluator can check road entry times.
+If Node.js is installed, `node tests/map_component.cjs` also checks the local map's message bridge, including delayed clicks after Reset.
+
+The [shared v2 results](results/shared_v2/summary.csv) compare the original Greedy baseline and Greedy + Hill Climbing on 1,000 cases. Both completed every case by its deadline. Each submitted stop contains explicit road IDs so the supplied evaluator can check road entry times.
 
 | Planner | Mean fleet distance | Mean makespan |
 |---|---:|---:|

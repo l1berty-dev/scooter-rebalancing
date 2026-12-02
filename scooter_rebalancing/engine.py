@@ -48,6 +48,7 @@ class Van:
     traversals: list = field(default_factory=list)
     services: list = field(default_factory=list)
     last_service_edge: int = 0
+    pending_reroute: dict | None = None
 
 
 class Engine:
@@ -148,8 +149,16 @@ class Engine:
                 node = destination
         return assignments
 
-    def _road_ids(self, nodes):
-        return [self.graph[a][b]["id"] for a, b in zip(nodes, nodes[1:]) if a != b]
+    def _road_ids(self, nodes, viewer=False):
+        ids = []
+        for a, b in zip(nodes, nodes[1:]):
+            if a == b:
+                continue
+            rid = self.graph[a][b]["id"]
+            if viewer and not self.graph.is_directed() and self.roads[rid]["u"] != a:
+                rid += "~"
+            ids.append(rid)
+        return ids
 
     def _plan(self, reason, keep_bookings=False, log_reroutes=False):
         started = perf_counter()
@@ -193,9 +202,15 @@ class Engine:
             v.visits = visits
             v.changed = bool(self.plan_history) and old != (self._route(v), self._tasks(v))
             if v.changed:
+                pending = v.pending_reroute
+                v.pending_reroute = None
                 self._log("Route replanning", f"{v.id} route recalculated.", van=v.id)
                 if log_reroutes and legs and self._hits_closure(old[0], v):
                     self._record_reroute(v, start["node"], old[0], old_leg, legs[0])
+                    if pending and v.pending_reroute:
+                        v.pending_reroute["old_edge_ids"] = pending["old_edge_ids"]
+                        v.pending_reroute["closed_edge_ids"] = sorted(set(
+                            pending["closed_edge_ids"] + v.pending_reroute["closed_edge_ids"]))
             sheets.append(dict(van=v.id, projected_start=start["node"], ready=start["ready"],
                                initial_load=v.load, legs=legs))
         self.planning_ms += (perf_counter() - started) * 1000
@@ -210,12 +225,20 @@ class Engine:
 
     def _record_reroute(self, van, node, old_route, old_leg, new_leg):
         stations = {z["id"]: z.get("station_id") or z["id"] for z in self.scenario["zones"]}
-        old_roads = self._road_ids(old_route[1:] if van.crossing else old_route)
-        closed = sorted({rid for rid in old_roads if self.roads[rid]["blocked"]})
-        self.reroutes.append(dict(
+        future = old_route[1:] if van.crossing else old_route
+        old_roads = self._road_ids(future)
+        viewer_roads = self._road_ids(future, viewer=True)
+        closed = sorted({view_id for rid, view_id in zip(old_roads, viewer_roads) if self.roads[rid]["blocked"]})
+        record = dict(
             at_minute=self.time, truck_id=van.id, node_id=node, station_id=stations[new_leg["zone"]],
-            closed_edge_ids=closed, old_edge_ids=self._road_ids(old_leg),
-            new_edge_ids=self._road_ids(new_leg["path"])))
+            closed_edge_ids=closed, old_edge_ids=self._road_ids(old_leg, viewer=True),
+            new_edge_ids=self._road_ids(new_leg["path"], viewer=True))
+        if van.crossing:
+            # Planning happens now; the changed route takes effect only at this junction.
+            # Keep future markers out of the report until the committed crossing ends.
+            van.pending_reroute = record
+        else:
+            self.reroutes.append(record)
 
     def set_road(self, road_id, blocked):
         """Change road availability for future departures."""
@@ -337,6 +360,10 @@ class Engine:
             v.position = c.end
             v.last_activity = self.time
             v.crossing = None
+            if v.pending_reroute:
+                v.pending_reroute["at_minute"] = self.time
+                self.reroutes.append(v.pending_reroute)
+                v.pending_reroute = None
             self._log("Van arrival", f"{v.id} arrived at {c.end}.", van=v.id, road=c.road_id)
 
     def advance(self, minutes=1.0):
