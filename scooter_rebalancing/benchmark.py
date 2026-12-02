@@ -18,6 +18,9 @@ def parse_scenario(raw):
     if isinstance(raw, dict) and raw.get("version") == 2:
         from .shared import convert_case
         return convert_case(raw)
+    if isinstance(raw, dict) and "source_case" in raw:
+        # Only the v2 adapter can attach the input used for verified exports.
+        raw = {key: value for key, value in raw.items() if key != "source_case"}
     return validate(raw)
 
 

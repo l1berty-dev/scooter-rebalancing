@@ -33,13 +33,19 @@ def activate(scenario):
 
 
 def select_benchmark():
+    # Streamlit discards widgets hidden by a source change. Keep their choices separately.
+    for key in ("shared_case", "benchmark_choice"):
+        if key in state:
+            state[f"saved_{key}"] = state[key]
     if state.dataset == "Shared v2":
-        case_id = state.get("shared_case", DEFAULT_CASE)
+        case_id = state.get("shared_case", state.get("saved_shared_case", DEFAULT_CASE))
+        state.shared_case = case_id
         activate(load_scenario(DATA / shared_index()[case_id]))
     elif state.dataset == "Imported JSON":
         activate(state.imported)
     else:
-        activate(generate(state.get("benchmark_choice", "Medium")))
+        state.benchmark_choice = state.get("benchmark_choice", state.get("saved_benchmark_choice", "Medium"))
+        activate(generate(state.benchmark_choice))
 
 
 def configure():

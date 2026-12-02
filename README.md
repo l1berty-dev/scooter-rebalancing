@@ -31,9 +31,15 @@ python -m streamlit run app.py
 
 On Windows PowerShell, use `py -3.12 -m venv .venv`, then run the last two commands with `.\.venv\Scripts\python.exe` in place of `python`. Open the URL printed by Streamlit.
 
-The app starts with the shared case `easy_daytime_s11`. Select **Internal** to set the time period, scooter count, fleet size and seed. Both [JSON formats](docs/BENCHMARK_FORMAT.md) work with the file uploader.
+The app starts with **Provided benchmark cases**, using the supplied `easy_daytime_s11` input. Click **Run to end** to solve it or **Play** to follow the vans. Playback speed is always visible beside Play, Run to end, Step and Reset. The sidebar selects the scenario and algorithm; supplied cases retain their original IDs. **Our demonstration scenarios** contains our extra examples; its collapsed advanced settings include the traffic period, stock, fleet size and reproducibility seed. Provided cases use their fixed input files and need no seed setting. Both [JSON formats](docs/BENCHMARK_FORMAT.md) work with **Upload a case file**.
 
-For a live closure, use the internal **Road closure** scenario. A van already on a road finishes crossing it. The simulator replans from its next junction and keeps the scooters on board. The [demo guide](docs/DEMO_GUIDE.md) specifies which road to close and when. **Fleet size** compares two to five vans on the same scenario and shows the smallest fleet that meets the deadline.
+**Provided visualizer** embeds the other team's original HTML without editing its source. Calculate a provided case there, download **visualizer-files.zip**, extract it and load `case.json` and `solution.json` in the viewer. It replays our exported solution. **How we evaluate** explains the supplied inputs, our solver, the supplied evaluator and the independent viewer. The HTML also downloads for offline use.
+
+For a live closure, choose **Our demonstration scenarios**, then **Road closure**. A van already on a road finishes crossing it. The simulator replans from its next junction and keeps the scooters on board. The [demo guide](docs/DEMO_GUIDE.md) specifies which road to close and when. **Fleet comparison** compares two to five vans on the same scenario and shows the smallest fleet that meets the deadline.
+
+**Deadline status** is separate from inventory balance: **Pending**, **Met**, **Missed**, or **Unfinished**. A balanced city can still miss the deadline. The app shows how many simulated minutes late a run is.
+
+Below **Vans and cargo**, **Route sheets** keeps the completed stops, transfers, load after service, actual roads, travel times and distances for every van. **Download results** saves the current report as JSON and the served stops as CSV, including during a partial or stalled run. The report includes the current clock and snapshot. For a shared v2 case, download the original case too. After a successful finished run, the app offers solution and evaluation JSON only if replay in the supplied evaluator is complete and matches the simulator's distance and makespan. These downloads do not restart or advance the simulation.
 
 ## Benchmarks and tests
 

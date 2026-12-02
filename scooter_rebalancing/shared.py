@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from math import cos, sin, tau
 from pathlib import Path
 
@@ -54,6 +55,7 @@ def _convert_valid_case(case):
     truck_ids = [v["id"] for v in case["trucks"]]
     events = [dict(time=e["at_minute"], road=r, blocked=True) for e in case["events"] for r in e["edge_ids"]]
     return validate(dict(name=case["id"], period=period.title(), source="benchmarks_v2", directed=True,
+                         source_case=deepcopy(case),
                          seed=case.get("seed", 0), deadline=case["deadline_minutes"], zones=zones,
                          roads=roads, starts=starts, truck_ids=truck_ids, events=events))
 

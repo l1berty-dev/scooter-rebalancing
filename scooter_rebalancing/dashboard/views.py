@@ -9,6 +9,7 @@ from ..planner import CAPACITY
 from ..visuals import BALANCED, CLOSED_ROAD, DEFICIT, HEAVY_TRAFFIC, SURPLUS, city_map, fleet_chart, van_color
 from . import session
 from .controls import render_road_controls
+from .results import render_results
 
 state = st.session_state
 
@@ -30,6 +31,7 @@ def render_summary(snap):
         completion = f"{makespan:.1f} min"
     remaining = metrics["remaining_imbalance"]
     progress = int(round(metrics["progress"]))
+    deadline_status = metrics["deadline_status"]
     st.html(f"""
         <section class="run-summary" aria-label="Run summary">
             <div class="section-heading">
@@ -47,9 +49,10 @@ def render_summary(snap):
                 <small>{progress}% resolved</small>
             </div>
             <dl class="run-metrics">
-                <div><dt>Fleet distance</dt><dd>{metrics["total_distance"]:.2f} km</dd></div>
-                <div><dt>Makespan</dt><dd>{completion}</dd></div>
+                <div><dt>Total van distance</dt><dd>{metrics["total_distance"]:.2f} km</dd></div>
+                <div><dt>Last van finishes</dt><dd>{completion}</dd></div>
                 <div><dt>Deadline</dt><dd>+{snap["deadline"]:g} min</dd></div>
+                <div><dt>Deadline status</dt><dd class="deadline-{deadline_status.lower()}">{deadline_status}</dd></div>
             </dl>
             <p class="run-details">{metrics["active_vans"]} / {len(snap["vans"])} active vans,
                 {metrics["replannings"]} replans</p>
@@ -57,6 +60,8 @@ def render_summary(snap):
         """)
     if mode == "Stalled":
         st.warning("No more transfers are possible on the current roads.")
+    if deadline_status == "Missed":
+        st.warning(f'Deadline missed by {metrics["lateness_minutes"]:.2f} min.')
 
 
 def map_panel(snap):
@@ -73,6 +78,7 @@ def map_panel(snap):
         st.plotly_chart(city_map(snap), key="city_network", theme=None,
                         config={"displaylogo": False, "displayModeBar": "hover", "scrollZoom": False,
                                 "modeBarButtonsToRemove": ["select2d", "lasso2d"]})
+        st.caption("Surplus zones have scooters to collect; deficit zones need deliveries. Each van carries up to 10 scooters.")
         items = [f'<span><i class="swatch" style="background:{color}"></i>{label}</span>'
                  for label, color in (("Surplus +", SURPLUS), ("Deficit −", DEFICIT), ("Balanced", BALANCED))]
         items.extend([
@@ -113,7 +119,7 @@ def fleet_table(snap):
 
 def event_table(snap):
     events = snap["events"]
-    with st.expander(f'Event log · {len(events)} events', expanded=True):
+    with st.expander(f'Event log · {len(events)} events', expanded=False):
         if events:
             st.dataframe(pd.DataFrame([{"Time (+min)": round(event["time"], 2),
                                         "Event": event["type"], "Details": event["message"]}
@@ -137,6 +143,7 @@ def render_dispatch():
     st.subheader("Vans and cargo")
     st.caption(f'{snap["metrics"]["total_scooters"]} scooters in the simulation.')
     fleet_table(snap)
+    render_results(state.engine, snap)
     event_table(snap)
 
 

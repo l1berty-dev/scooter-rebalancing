@@ -21,7 +21,7 @@ header[data-testid="stHeader"] {
 
 [data-testid="stMainBlockContainer"] {
     max-width: 1540px;
-    padding: 3.2rem clamp(1.2rem, 3vw, 2.8rem) 2.8rem;
+    padding: 2rem clamp(1.2rem, 3vw, 2.8rem) 2.8rem;
 }
 
 [data-testid="stSidebar"] {
@@ -99,13 +99,34 @@ button:focus-visible,
 .case-header h1 {
     color: var(--ink);
     font-family: var(--font);
-    font-size: clamp(1.7rem, 3.35vw, 3rem);
+    font-size: clamp(1.6rem, 2.5vw, 2.2rem);
     font-weight: 700;
     line-height: 1.12;
     letter-spacing: -.05em;
     overflow-wrap: anywhere;
     margin: 0;
     padding: 0;
+}
+
+.st-key-playback_controls {
+    padding: .8rem 1rem .7rem;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: .65rem;
+}
+
+.st-key-playback_controls [data-testid="stCaptionContainer"] p {
+    margin-bottom: .35rem;
+    color: var(--quiet);
+}
+
+.st-key-playback_controls [data-testid="stWidgetLabel"] p {
+    font-size: .82rem;
+    font-weight: 600;
+}
+
+.st-key-playback_controls [data-testid="stSlider"] {
+    padding-bottom: 0;
 }
 
 .case-header p {
@@ -345,6 +366,15 @@ button:focus-visible,
     font-weight: 700;
 }
 
+.run-metrics .deadline-met {
+    color: #155c49;
+}
+
+.run-metrics .deadline-missed,
+.run-metrics .deadline-unfinished {
+    color: #8c3146;
+}
+
 .run-details {
     margin: 0;
 }
@@ -372,6 +402,27 @@ button:focus-visible,
 
     .st-key-dispatch_layout > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
         flex: 1 0 100%;
+        min-width: 0;
+    }
+
+    .st-key-playback_controls > [data-testid="stHorizontalBlock"] {
+        flex-wrap: wrap;
+        gap: .6rem;
+    }
+
+    .st-key-playback_controls > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+        flex: 1 0 100%;
+        min-width: 0;
+    }
+
+    .st-key-playback_controls [data-testid="stHorizontalBlock"] [data-testid="stHorizontalBlock"] {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: .5rem;
+    }
+
+    .st-key-playback_controls [data-testid="stHorizontalBlock"] [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+        width: 100%;
         min-width: 0;
     }
 }

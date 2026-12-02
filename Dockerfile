@@ -15,6 +15,7 @@ COPY scooter_rebalancing/ scooter_rebalancing/
 COPY --chown=app:app benchmarks/ benchmarks/
 COPY shared/benchmarks_v2/benchmark.py shared/benchmarks_v2/manifest.json shared/benchmarks_v2/
 COPY shared/benchmarks_v2/cases/ shared/benchmarks_v2/cases/
+COPY shared/vizualizator.html shared/vizualizator.html
 
 USER app
 

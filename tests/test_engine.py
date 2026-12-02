@@ -20,6 +20,46 @@ def two_districts():
                        dict(id="CD", u="C", v="D", km=3., base=3., multiplier=3., blocked=False)])
 
 
+@pytest.mark.parametrize("deadline, blocked, future_event, expected, late", [
+    (9., False, None, "Met", 0.),
+    (8., False, None, "Missed", 1.),
+    (9., True, None, "Unfinished", 0.),
+    (9., True, 12., "Missed", 3.),
+    (9., False, 20., "Met", 0.),
+])
+def test_deadline_outcome_uses_completion_time_or_unfinished_clock(
+        deadline, blocked, future_event, expected, late):
+    scenario = two_districts()
+    scenario["deadline"] = deadline
+    scenario["roads"][0]["blocked"] = blocked
+    if future_event is not None:
+        scenario["events"] = [dict(time=future_event, road="AB", blocked=True)]
+    sim = Engine(scenario).run()
+    assert sim.metrics()["deadline_status"] == expected
+    assert sim.metrics()["lateness_minutes"] == pytest.approx(late)
+    report = sim.report()
+    assert report["time"] == sim.time
+    assert report["finished"] is True
+
+
+def test_pending_work_is_not_reported_as_a_missed_deadline():
+    sim = Engine(two_districts())
+    sim.advance(2.)
+    assert sim.metrics()["deadline_status"] == "Pending"
+    assert sim.metrics()["lateness_minutes"] == 0
+    sim.advance(8.)
+    assert sim.metrics()["deadline_status"] == "Met"
+
+
+def test_already_balanced_run_meets_deadline_at_zero():
+    scenario = two_districts()
+    for zone in scenario["zones"]:
+        zone["current"] = zone["target"]
+    sim = Engine(scenario).run()
+    assert sim.metrics()["deadline_status"] == "Met"
+    assert sim.metrics()["lateness_minutes"] == 0
+
+
 @pytest.mark.parametrize("algorithm", [GREEDY, HILL])
 def test_parallel_clock_distance_services_and_capacity(algorithm):
     source = two_districts()

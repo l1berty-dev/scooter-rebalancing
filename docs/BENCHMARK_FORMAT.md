@@ -12,6 +12,10 @@ python run.py shared-benchmark --jobs 4
 
 Each stop gives its station ID, pickup or drop-off count and the `edge_ids` driven to reach it. Use `[]` for a stop at the current node. Load the original case and exported solution together in the [supplied visualizer](../shared/vizualizator.html).
 
+In the app, **Download results** provides the exact original v2 case. Once the run finishes, **Download solution (JSON)** and **Download evaluation (JSON)** appear when the supplied evaluator confirms a complete result with matching distance, makespan, and each van's actual road and stop times. Changed traffic periods, missed deadlines, unfinished runs, or manual road edits that prevent matching replay keep these verified downloads unavailable. The report JSON and completed-stop CSV remain available for inspecting the actual run.
+
+**Route sheets** shows served stops even after their assignments have completed. The CSV contains one row per served stop, ordered by van and stop number. Times are simulated minutes from the start. In-progress exports contain only the served prefix; the report's `time`, `finished`, and `snapshot` describe the state at download preparation. Its metrics include `deadline_status` and `lateness_minutes` in addition to `deadline_met`.
+
 The evaluator checks each submitted edge at its entry time. It has no wait action, so the simulator keeps assigned stops after a closure when they still cover all demand and can be reached. The evaluator counts reroutes only for paths it builds itself.
 
 [summary.csv](../results/shared_v2/summary.csv) contains evaluator metrics. [routes.jsonl.gz](../results/shared_v2/routes.jsonl.gz) has one record per case and algorithm, with the original and revised assignments, the solution and the evaluator replay. Read it with Python's `gzip.open(path, "rt", encoding="utf-8")`. The [examples](../results/shared_v2/examples/) contain separate solution and evaluation files.

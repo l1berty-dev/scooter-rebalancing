@@ -365,13 +365,22 @@ class Engine:
         driving = sum(v.driving + (self.time - v.crossing.entered if v.crossing else 0.)
                       for v in self.vans)
         completed = not self.remaining
+        deadline_met = bool(completed and last <= self.deadline + EPS)
+        outcome_time = last if completed else self.time
+        if deadline_met:
+            deadline_status = "Met"
+        elif outcome_time > self.deadline + EPS:
+            deadline_status = "Missed"
+        else:
+            deadline_status = "Unfinished" if self.finished else "Pending"
+        lateness = max(0., outcome_time - self.deadline) if deadline_status == "Missed" else 0.
         resolved = 100. * (1. - self.remaining / self.initial_deficit) if self.initial_deficit else 100.
         zones = (sum(z.get("station_id") is not None for z in self.scenario["zones"])
                  if self.scenario.get("source") == "benchmarks_v2" else len(self.current))
         return dict(total_scooters=self.total, active_vans=sum(bool(v.crossing or v.visits) for v in self.vans),
                     zones=zones, makespan=last if completed else None, last_activity=last,
                     total_distance=distance, remaining_imbalance=self.remaining, progress=resolved,
-                    deadline_met=bool(completed and last <= self.deadline + EPS),
+                    deadline_met=deadline_met, deadline_status=deadline_status, lateness_minutes=lateness,
                     replannings=self.replannings, capacity_violations=0, planning_ms=self.planning_ms,
                     fleet_utilization=100. * driving / (last * len(self.vans)) if last else 0.)
 
@@ -393,7 +402,8 @@ class Engine:
                     zones=zones, roads=roads, vans=vans, events=deepcopy(self.events), metrics=self.metrics())
 
     def report(self):
-        return dict(scenario=self.original, algorithm=self.algorithm, status=self.status,
+        return dict(scenario=deepcopy(self.original), algorithm=self.algorithm, status=self.status,
+                    time=self.time, period=self.period, finished=self.finished,
                     metrics=self.metrics(), deadline=self.deadline, allocation_plans=deepcopy(self.plan_history),
                     initial_inventory={z["id"]: z["current"] for z in self.original["zones"]},
                     final_inventory=dict(self.current), targets=dict(self.target), events=deepcopy(self.events),
