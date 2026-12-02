@@ -17,7 +17,7 @@ KINDS = (
     "Residential", "University", "Transport hub", "Metro station",
     "Business center", "Shopping mall", "Park", "Entertainment",
 )
-# Targets model where a rider wants to PICK UP a scooter. Night stages for morning.
+# Targets estimate pickup demand. The night profile sets stock for the next morning.
 DEMAND = {
     "Morning": (9, 3, 5, 5, 3, 2, 1, 1),
     "Daytime": (3, 4, 5, 4, 8, 8, 7, 4),
@@ -180,7 +180,7 @@ def generate(name="Medium", seed=42, total=None, vans=None, period="Morning"):
 
 
 def graph_from(scenario):
-    """Build a bidirectional graph. Minutes are used for routing and km for fleet cost."""
+    """Build a road graph with travel times for the selected period."""
     graph = nx.DiGraph() if scenario.get("directed") else nx.Graph()
     for zone in scenario["zones"]:
         graph.add_node(zone["id"], **zone)

@@ -1,17 +1,21 @@
-# Implementation plan and source notes
+# Course requirements
 
-| Work package | Deliverable | Acceptance check |
-|---|---|---|
-| City and demand | Four weekday profiles, seeded stock, timed roads, JSON import | Whole counts, equal totals and an alternative path in the closure demo |
-| Dispatch | Greedy reservations, minimum-time paths, local improvement | Compare UCS against NetworkX and replay the chosen stops |
-| Operations | Parallel clock, signed transfers, road edits, committed crossings | Compare positions and loads before and after a closure |
-| Experiments | Easy, Medium, Hard, stress cases and four fleet sizes | Publish inputs, initial and revised plans, actual routes and metrics |
-| Defense | Offline app, slide deck, registration form, speaker notes and technical questions | Rehearse a road closure and verify submission details |
+The *Week 14 Lecture Slides*, pages 21 to 25, specify a simulator with 150 to 200 scooters and two to five vans. Each van starts empty and can carry ten scooters. The city is a weighted road graph with different travel times for morning, daytime, evening and night. The planner assigns pickups and deliveries, tries to minimize fleet distance and replans when a road closes during a run.
 
-## Course evidence
+For each benchmark, the brief calls for an allocation plan, a route sheet for each van, the completion time of the last van and the total distance. The supplied [benchmark v2](../shared/benchmarks_v2/) checks submitted paths and deadlines. The [live demo](DEMO_GUIDE.md) introduces an additional road closure during the run.
 
-The supplied *Week 14 Lecture Slides*, pages 15–25, define the deliverables. Pages 15–18 set the registration, submission, team and defense rules. Page 19 gives the grading weights and calls for a shared benchmark. Page 20 allows LLMs and libraries and expects students to understand their implementation. Pages 21–25 specify the weekday flows, fleet limits, graph, real-time road blocking, per-benchmark route sheets and simplifications.
+*Week 5 Lecture*, page 15 and pages 31 to 39, covers greedy methods and hill climbing. *IntroAI Lecture 11 (PDDL)*, page 15, lists uniform-cost search. Week 14, page 20, permits libraries and LLMs and expects each student to explain their implementation.
 
-*Week 5 Lecture*, page 15 and pages 31–39, describes greedy approaches and hill climbing. *IntroAI – Lecture 11 (PDDL)*, page 15, lists Uniform-Cost Search. ScooterRebalancing adapts these methods to dispatch. Greedy allocation chooses a transport assignment. UCS chooses a path using an accumulated cost. Hill climbing examines nearby plans. NetworkX stores roads and provides an independent test reference.
+## Submission and defense
 
-The shared `benchmarks_v2.zip`, evaluation rules and visualizer arrived during implementation. The project preserves the supplied manifest data and scorer under [shared](../shared/). The 1,000 manifest cases are the primary evaluation input. Each full solution includes `edge_ids` for every stop. Benchmark replay checks admissibility. A manual road closure in a running engine demonstrates reaction to new information. Internal cases separately exercise stalls, tight deadlines and reopening.
+The dates and rules below come from the *Week 14 Lecture Slides*, pages 15 to 20.
+
+| Deadline | Course requirement |
+|---|---|
+| 2 December 2026, 19:00 | Post one combined PDF with all teams in the course Telegram chat. Each team entry lists its name and members' names and IU emails. See the [registration form](TEAM_REGISTRATION.pdf). |
+| 3 December 2026, 08:50 | One member submits `TeamName.PDF` to Moodle. The slides specify a GitLab source link. Keep that repository private until the deadline and make it public afterward. |
+| 3 December 2026, 11:00 | Defenses begin. Check the queue and room by 10:30. Every member attends in person unless excused with proof from DoE. The defense lasts up to ten minutes including the demo, followed by five minutes of questions. |
+
+Slide 3 lists each member's confirmed work and records any inactive members. Slide 9 names shared tools and any confirmed use of other teams' work. Slide 12 needs a verified GitLab URL before exporting the [editable deck](../presentation/ScooterRebalancing.pptx) to PDF.
+
+[Grading checklist](GRADING_CHECKLIST.md) · [Defense outline](DEFENSE_SCRIPT.md) · [Practice questions](QA_CHEATSHEET.md)

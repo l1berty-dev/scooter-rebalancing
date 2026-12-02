@@ -1,8 +1,8 @@
-# External scenario JSON
+# Scenario JSON
 
 ## Shared benchmark v2
 
-The app starts with the shared dataset. Select a case from the manifest or import a raw v2 file. ScooterRebalancing preserves the v2 station IDs, distinct directed road IDs, travel times, starts, deadline and events. Control cases without coordinates use a schematic layout for display.
+Select a case in **Shared v2** or import a v2 JSON file. The adapter keeps the station IDs, directed roads, travel times, van starts, deadline and road events. Cases without coordinates use a schematic map.
 
 ```bash
 python run.py simulate --input shared/benchmarks_v2/cases/edge_closure_detour.json --solution detour.solution.json --out detour.report.json
@@ -10,13 +10,15 @@ python shared/benchmarks_v2/benchmark.py evaluate shared/benchmarks_v2/cases/edg
 python run.py shared-benchmark --jobs 4
 ```
 
-Each stop contains its v2 station ID, a quantity and the actual `edge_ids` to that stop. Empty paths use `[]`. The output is playable in [the supplied visualizer](../shared/vizualizator.html) with the original case file. The scorer uses no waiting instruction. To preserve replay timing, connected scheduled closures keep bookings and update future routes. An evaluator can check entry times on the submitted roads, but its own reroute counter applies only to evaluator-routed legs.
+Each stop gives its station ID, pickup or drop-off count and the `edge_ids` driven to reach it. Use `[]` for a stop at the current node. Load the original case and exported solution together in the [supplied visualizer](../shared/vizualizator.html).
 
-[summary.csv](../results/shared_v2/summary.csv) contains evaluator metrics. [routes.jsonl.gz](../results/shared_v2/routes.jsonl.gz) has one JSON object per case/algorithm with the original and revised assignments, the explicit solution and the evaluated route/event times. It opens with Python's `gzip.open(path, "rt", encoding="utf-8")`. [Examples](../results/shared_v2/examples/) have standalone solution and evaluation files. Verify paired files against the unchanged manifest.
+The evaluator checks each submitted edge at its entry time. It has no wait action, so the simulator keeps assigned stops after a closure when they still cover all demand and can be reached. The evaluator counts reroutes only for paths it builds itself.
+
+[summary.csv](../results/shared_v2/summary.csv) contains evaluator metrics. [routes.jsonl.gz](../results/shared_v2/routes.jsonl.gz) has one record per case and algorithm, with the original and revised assignments, the solution and the evaluator replay. Read it with Python's `gzip.open(path, "rt", encoding="utf-8")`. The [examples](../results/shared_v2/examples/) contain separate solution and evaluation files.
 
 ## Internal case format
 
-Use a UTF-8 JSON object. The included cases in [benchmarks](../benchmarks/) are executable input. The internal format also supports an explicit initial road state and scheduled openings.
+Use a UTF-8 JSON object. The [internal fixtures](../benchmarks/) can be loaded directly.
 
 | Key | Meaning |
 |---|---|
@@ -30,6 +32,6 @@ Use a UTF-8 JSON object. The included cases in [benchmarks](../benchmarks/) are 
 
 Totals for current and target must match and lie between 150 and 200. Counts must be nonnegative. A disconnected graph is valid and can produce an unfinished result. Coordinates are schematic. `km` determines physical distance. Scheduling uses `base × multiplier` minutes.
 
-For example, the event `{"time":9,"road":"R03","blocked":true}` closes R03 at minute 9. Use `false` to reopen the road. To try the import, load the saved road-closure fixture unchanged before modifying any values.
+The event `{"time":9,"road":"R03","blocked":true}` closes R03 at minute 9. Set `blocked` to `false` to reopen it.
 
-The summary CSV gives one result per input and algorithm. Detailed JSON records the initial allocation and revised plans, signed pickups and deliveries, actual edges traversed and their time. In a failed run, remaining demand stays positive and makespan has no completion value. The actual distance and last activity still describe work that took place.
+The summary CSV gives one result per case and algorithm. Detailed reports contain each plan, transfer and road crossing. If stations still have deficits at the end, `makespan` is null. The report still gives distance and last activity.

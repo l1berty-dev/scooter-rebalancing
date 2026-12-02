@@ -8,11 +8,12 @@ from math import inf, isfinite
 from time import perf_counter
 
 from .city import apply_period, graph_from, validate
-from .planner import plan_routes, ucs
+from .planner import CAPACITY, plan_routes, ucs
 
 GREEDY = "Greedy"
 HILL = "Greedy + Hill Climbing"
-ALGORITHMS = (GREEDY, HILL)
+ALGORITHM_BY_TAG = {"greedy": GREEDY, "hill": HILL}
+ALGORITHMS = tuple(ALGORITHM_BY_TAG.values())
 EPS = 1e-9
 
 
@@ -20,7 +21,7 @@ EPS = 1e-9
 class Visit:
     zone: str
     delta: int  # Change in van load, positive at pickup
-    steps: deque
+    steps: deque[str]
 
 
 @dataclass(frozen=True)
@@ -38,7 +39,7 @@ class Van:
     id: str
     position: str
     load: int = 0
-    visits: deque = field(default_factory=deque)
+    visits: deque[Visit] = field(default_factory=deque)
     crossing: Crossing | None = None
     km: float = 0.0
     driving: float = 0.0
@@ -96,12 +97,15 @@ class Engine:
             return "Stalled"
         return "Running" if self.started else "Ready"
 
+    @property
+    def finished(self):
+        return self.status in ("Balanced", "Stalled") and not self.has_pending_events
+
     def _log(self, kind, message, **details):
         self.events.append(dict(time=self.time, type=kind, message=message, **details))
 
     def _check(self):
-        # A bad allocation must fail loudly before producing a believable report.
-        if min(self.current.values()) < 0 or any(not 0 <= v.load <= 10 for v in self.vans):
+        if min(self.current.values()) < 0 or any(not 0 <= v.load <= CAPACITY for v in self.vans):
             raise RuntimeError("Inventory or van capacity invariant failed")
         if sum(self.current.values()) + sum(v.load for v in self.vans) != self.total:
             raise RuntimeError("Scooter conservation invariant failed")
@@ -119,13 +123,39 @@ class Engine:
     def _tasks(v):
         return [{"zone": s.zone, "delta": s.delta} for s in v.visits]
 
+    def _booked_stops(self, fleet, fastest):
+        """Keep stop assignments if they still cover all demand and can be reached."""
+        assignments = {
+            van.id: [{"node": stop.zone, "delta": stop.delta} for stop in van.visits]
+            for van in self.vans
+        }
+        deliveries = sum(
+            -stop["delta"]
+            for stops in assignments.values()
+            for stop in stops
+            if stop["delta"] < 0
+        )
+        if deliveries != self.remaining:
+            return None
+        for van in fleet:
+            node = van["node"]
+            for stop in assignments[van["id"]]:
+                destination = stop["node"]
+                if not fastest(node, destination)[0]:
+                    return None
+                node = destination
+        return assignments
+
     def _plan(self, reason, keep_bookings=False):
         started = perf_counter()
         fleet = []
-        for v in self.vans:
+        for van in self.vans:
+            crossing = van.crossing
             fleet.append({
-                "id": v.id, "node": v.crossing.end if v.crossing else v.position,
-                "load": v.load, "ready": v.crossing.arrives if v.crossing else self.time,
+                "id": van.id,
+                "node": crossing.end if crossing else van.position,
+                "load": van.load,
+                "ready": crossing.arrives if crossing else self.time,
             })
         legs_cache = {}
 
@@ -135,22 +165,8 @@ class Engine:
                 legs_cache[key] = ucs(self.graph, origin, destination)
             return legs_cache[key]
 
-        assignments = None
-        if keep_bookings:
-            # The shared evaluator follows an explicit stop schedule with no wait action.
-            # Keeping reachable bookings lets idle vans stay parked after a closure.
-            fixed = {v.id: [{"node": s.zone, "delta": s.delta} for s in v.visits] for v in self.vans}
-            deliveries = sum(-s["delta"] for stops in fixed.values() for s in stops if s["delta"] < 0)
-            feasible = deliveries == self.remaining
-            for v, start in zip(self.vans, fleet):
-                node = start["node"]
-                for stop in fixed[v.id]:
-                    if not fastest(node, stop["node"])[0]:
-                        feasible = False
-                        break
-                    node = stop["node"]
-            if feasible:
-                assignments = fixed
+        # The v2 evaluator has no wait action. Keeping reachable bookings leaves idle vans parked.
+        assignments = self._booked_stops(fleet, fastest) if keep_bookings else None
         if assignments is None:
             assignments = plan_routes(self.graph, self.current.copy(), self.target.copy(),
                                       fleet, self.deadline, improve=self.algorithm == HILL)
@@ -182,7 +198,7 @@ class Engine:
                                       blocked_roads=[r["id"] for r in self.roads.values() if r["blocked"]]))
 
     def set_road(self, road_id, blocked):
-        """Keep the geometry, entry price and arrival of every in-flight crossing."""
+        """Change road availability for future departures."""
         return self._change_roads([(road_id, blocked)])
 
     def _change_roads(self, changes):
@@ -239,42 +255,51 @@ class Engine:
         self._announced = status
 
     def _dispatch(self):
-        for v in self.vans:
-            while not v.crossing and v.visits:
-                visit = v.visits[0]
+        for van in self.vans:
+            while not van.crossing and van.visits:
+                visit = van.visits[0]
                 if visit.steps:
-                    end = visit.steps.popleft()
-                    road = self.graph[v.position][end]
-                    if road["blocked"]:
-                        raise RuntimeError("Attempted to enter a blocked road")
-                    v.crossing = Crossing(v.position, end, road["id"], self.time,
-                                          self.time + road["time"], road["km"])
-                    self._log("Van departure", f"{v.id} left {v.position} for {end}.",
-                              van=v.id, road=road["id"])
-                    continue
-                if visit.zone != v.position:
-                    raise RuntimeError("Transfer attempted away from its destination")
-                v.visits.popleft()
-                v.load += visit.delta
-                self.current[visit.zone] -= visit.delta
-                v.last_activity = self.time
-                self._check()
-                edges = v.traversals[v.last_service_edge:]
-                path = [edges[0]["u"], *(e["v"] for e in edges)] if edges else [visit.zone]
-                service = dict(time=self.time, zone=visit.zone, delta=visit.delta, load_after=v.load,
-                               path=path, edge_ids=[e["road"] for e in edges],
-                               minutes=sum(e["minutes"] for e in edges),
-                               km=sum(e["km"] for e in edges))
-                v.services.append(service)
-                v.last_service_edge = len(v.traversals)
-                what = "picked up" if visit.delta > 0 else "delivered"
-                name = self.zone_names[visit.zone]
-                self._log("Scooter pickup" if visit.delta > 0 else "Scooter drop-off",
-                          f"{v.id} {what} {abs(visit.delta)} scooters at {name}.", van=v.id)
-                self._log("Task completion", f"{v.id} completed service at {visit.zone}.", van=v.id)
-                if self.current[visit.zone] == self.target[visit.zone]:
-                    self._log("Zone balanced", f"{name} is balanced.")
+                    self._start_crossing(van, visit)
+                    break
+                self._serve_stop(van, visit)
         self._announce()
+
+    def _start_crossing(self, van, visit):
+        origin, end = van.position, visit.steps[0]
+        road = self.graph[origin][end]
+        if road["blocked"]:
+            raise RuntimeError("Attempted to enter a blocked road")
+        visit.steps.popleft()
+        van.crossing = Crossing(origin, end, road["id"], self.time, self.time + road["time"], road["km"])
+        self._log("Van departure", f"{van.id} left {origin} for {end}.", van=van.id, road=road["id"])
+
+    def _serve_stop(self, van, visit):
+        zone, delta = visit.zone, visit.delta
+        if zone != van.position:
+            raise RuntimeError("Transfer attempted away from its destination")
+        van.visits.popleft()
+        van.load += delta
+        self.current[zone] -= delta
+        van.last_activity = self.time
+        self._check()
+
+        edges = van.traversals[van.last_service_edge:]
+        path = [edges[0]["u"], *(edge["v"] for edge in edges)] if edges else [zone]
+        van.services.append(dict(
+            time=self.time, zone=zone, delta=delta, load_after=van.load, path=path,
+            edge_ids=[edge["road"] for edge in edges],
+            minutes=sum(edge["minutes"] for edge in edges),
+            km=sum(edge["km"] for edge in edges),
+        ))
+        van.last_service_edge = len(van.traversals)
+
+        name = self.zone_names[zone]
+        action = "picked up" if delta > 0 else "delivered"
+        event = "Scooter pickup" if delta > 0 else "Scooter drop-off"
+        self._log(event, f"{van.id} {action} {abs(delta)} scooters at {name}.", van=van.id)
+        self._log("Task completion", f"{van.id} completed service at {zone}.", van=van.id)
+        if self.current[zone] == self.target[zone]:
+            self._log("Zone balanced", f"{name} is balanced.")
 
     def _arrivals(self):
         for v in self.vans:
@@ -310,21 +335,22 @@ class Engine:
             self._dispatch()
             if self.time >= until:
                 break
-            next_arrival = min((v.crossing.arrives for v in self.vans if v.crossing), default=inf)
-            next_event = self.schedule[0]["time"] if self.schedule else inf
-            next_time = min(next_arrival, next_event)
+            next_time = self._next_event_time()
             if next_time == inf:
                 break
             self.time = min(next_time, until)
 
+    def _next_event_time(self):
+        next_arrival = min((van.crossing.arrives for van in self.vans if van.crossing), default=inf)
+        next_road_change = self.schedule[0]["time"] if self.schedule else inf
+        return min(next_arrival, next_road_change)
+
     def run(self):
         """Jump between pending events until all routes and scheduled changes finish."""
         while self.has_pending_events or any(v.crossing or v.visits for v in self.vans):
-            upcoming = [v.crossing.arrives for v in self.vans if v.crossing]
-            if self.schedule:
-                upcoming.append(self.schedule[0]["time"])
-            next_time = min(upcoming, default=self.time)
-            self.advance(max(0.001, next_time - self.time))
+            next_time = self._next_event_time()
+            interval = next_time - self.time if next_time != inf else 0
+            self.advance(max(0.001, interval))
         self._announce()
         return self
 

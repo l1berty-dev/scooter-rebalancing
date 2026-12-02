@@ -1,6 +1,6 @@
 """Offline Plotly views for a dispatch snapshot and independent fleet runs."""
-from html import escape
 from collections import defaultdict
+from html import escape
 from math import atan2, degrees, hypot
 
 import plotly.graph_objects as go
@@ -20,10 +20,16 @@ def _xy(zones):
     """Normalize the schematic while retaining the order on each axis."""
     xs = [zone["x"] for zone in zones]
     ys = [zone["y"] for zone in zones]
-    def scale(value, values):
-        lo, hi = min(values), max(values)
-        return (value - lo) / (hi - lo) if hi > lo else 0.5
-    return {z["id"]: (9 + 82 * scale(z["x"], xs), 8 + 43 * scale(z["y"], ys)) for z in zones}
+    left, right = min(xs), max(xs)
+    bottom, top = min(ys), max(ys)
+
+    def scale(value, lower, upper):
+        return (value - lower) / (upper - lower) if upper > lower else 0.5
+
+    return {
+        zone["id"]: (9 + 82 * scale(zone["x"], left, right), 8 + 43 * scale(zone["y"], bottom, top))
+        for zone in zones
+    }
 
 
 def _traffic_color(multiplier):

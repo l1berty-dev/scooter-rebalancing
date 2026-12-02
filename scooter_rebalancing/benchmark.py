@@ -1,4 +1,4 @@
-"""Reproducible experiments and machine-readable allocation/route reports."""
+"""Run internal benchmarks and write their reports."""
 from __future__ import annotations
 
 import csv
@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from .city import SCENARIOS, generate, resize_fleet, validate
-from .engine import ALGORITHMS, Engine, HILL
+from .engine import ALGORITHM_BY_TAG, Engine, HILL
 
 
 def load_scenario(path):
@@ -55,7 +55,7 @@ def _write_rows(out, name, rows):
 
 
 def run_suite(out="results", fixtures="benchmarks", seed=42):
-    """Run both algorithms with default fleets, then the hill-climbed 2–5 sweep."""
+    """Run both algorithms, then compare fleets of two to five vans."""
     out, fixtures = Path(out), Path(fixtures)
     out.mkdir(parents=True, exist_ok=True)
     rows, fleet_rows = [], []
@@ -63,7 +63,7 @@ def run_suite(out="results", fixtures="benchmarks", seed=42):
         slug = name.lower().replace(" ", "_")
         scenario = generate(name, seed=seed)
         write_json(fixtures / f"{slug}.json", scenario)
-        for algorithm, tag in zip(ALGORITHMS, ("greedy", "hill")):
+        for tag, algorithm in ALGORITHM_BY_TAG.items():
             sim = Engine(scenario, algorithm).run()
             write_json(out / "reports" / f"{slug}_{tag}.json", sim.report())
             rows.append(_row(sim))

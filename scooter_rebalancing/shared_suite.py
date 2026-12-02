@@ -12,10 +12,9 @@ from pathlib import Path
 from shared.benchmarks_v2.benchmark import evaluate
 
 from .benchmark import write_json
-from .engine import ALGORITHMS, Engine
-from .shared import convert_case, solution_from_report
+from .engine import ALGORITHM_BY_TAG, Engine
+from .shared import DATA, convert_case, load_manifest, solution_from_report
 
-DATA = Path(__file__).resolve().parents[1] / "shared" / "benchmarks_v2"
 EXAMPLE_CASES = {"edge_closure_detour", "easy_daytime_s11", "medium_morning_s11", "hard_morning_s11"}
 
 
@@ -26,7 +25,7 @@ def score_case(entry):
     case = json.loads(raw)
     scenario = convert_case(case)
     results = []
-    for algorithm, tag in zip(ALGORITHMS, ("greedy", "hill")):
+    for tag, algorithm in ALGORITHM_BY_TAG.items():
         sim = Engine(scenario, algorithm).run()
         run = sim.report()
         native = run["metrics"]
@@ -58,7 +57,7 @@ def score_case(entry):
 def run_shared(out="results/shared_v2", jobs=1):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    manifest = json.loads((DATA / "manifest.json").read_text(encoding="utf-8"))
+    manifest = load_manifest()
     rows = []
     with ProcessPoolExecutor(max_workers=jobs) as pool, gzip.open(
         out / "routes.jsonl.gz", "wt", encoding="utf-8", compresslevel=4

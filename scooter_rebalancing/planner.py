@@ -1,7 +1,7 @@
-"""Own uniform cost search, greedy dispatch, and strict-improvement route search.
+"""Find paths, assign transfers and improve the initial plan.
 
-A stop is {"node": zone_id, "delta": signed change in the VAN's load}.
-The planner reads projections at the next safe junction of every van.
+A stop contains a node ID and a signed change in the van's load.
+For vans already on a road, planning starts at the end of that crossing.
 """
 from __future__ import annotations
 
@@ -102,7 +102,7 @@ def _greedy(costs, current, target, fleet, deadline):
                     if travel == inf:
                         continue
                     finish = v["ready"] + dead_time + travel
-                    # A finish-minute has 0.18 km of weight in this greedy ranking.
+                    # The heuristic trades 0.18 km for each minute to projected finish.
                     rank = (max(0.0, finish-deadline), (dead_km + km + .18*finish) / qty,
                             finish, i, src, dst)
                     if best is None or rank < best:

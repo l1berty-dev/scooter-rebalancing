@@ -1,0 +1,131 @@
+"""Session state and widget callbacks."""
+
+import json
+from time import monotonic
+
+import streamlit as st
+
+from ..benchmark import fleet_comparison, load_scenario, parse_scenario
+from ..city import generate
+from ..engine import HILL, Engine
+from ..shared import DATA, load_manifest
+
+DEFAULT_CASE = "easy_daytime_s11"
+state = st.session_state
+
+
+@st.cache_data(show_spinner=False)
+def shared_index():
+    manifest = load_manifest()
+    return {entry["id"]: entry["file"] for entry in manifest["cases"]}
+
+
+def activate(scenario):
+    state.engine = Engine(scenario, state.algorithm)
+    state.playing = False
+    state.period_input = scenario["period"]
+    state.fleet_result = None
+    state.config_scooters = sum(z["current"] for z in scenario["zones"])
+    state.config_vans = len(scenario["starts"])
+    state.config_seed = scenario["seed"]
+    state.pop("road_selection", None)
+    state.pop("error", None)
+
+
+def select_benchmark():
+    if state.dataset == "Shared v2":
+        case_id = state.get("shared_case", DEFAULT_CASE)
+        activate(load_scenario(DATA / shared_index()[case_id]))
+    elif state.dataset == "Imported JSON":
+        activate(state.imported)
+    else:
+        activate(generate(state.get("benchmark_choice", "Medium")))
+
+
+def configure():
+    if state.dataset == "Internal":
+        activate(generate(
+            state.benchmark_choice,
+            seed=state.config_seed,
+            total=state.config_scooters,
+            vans=state.config_vans,
+            period=state.period_input,
+        ))
+
+
+def import_uploaded():
+    file = state.get("uploaded_json")
+    if file is None:
+        return
+    try:
+        scenario = parse_scenario(json.loads(file.getvalue()))
+    except (ValueError, KeyError, TypeError) as exc:
+        state.error = f"Could not load benchmark. {exc}"
+        return
+    state.imported = scenario
+    state.dataset = "Imported JSON"
+    activate(scenario)
+
+
+def change_period():
+    state.engine.set_period(state.period_input)
+
+
+def reset_run():
+    activate(state.engine.original)
+
+
+def toggle_run():
+    state.playing = not state.playing
+    state.last_tick = monotonic()
+
+
+def update_playback():
+    """Advance the clock and report whether playback just finished."""
+    if not state.playing:
+        return False
+    now = monotonic()
+    elapsed = now - state.last_tick
+    if elapsed > 0.025:
+        state.engine.advance(elapsed * state.speed)
+        state.last_tick = now
+    if state.engine.finished:
+        state.playing = False
+        return True
+    return False
+
+
+def step_run():
+    state.playing = False
+    state.engine.advance(1.0)
+
+
+def finish_run():
+    state.playing = False
+    state.engine.run()
+
+
+def set_road(blocked):
+    if state.engine.set_road(state.road_selection, blocked):
+        state.refresh_controls = True
+
+
+def run_fleet():
+    state.fleet_result = fleet_comparison(state.engine.original, state.algorithm)
+
+
+def available_datasets():
+    datasets = ["Shared v2", "Internal"] if (DATA / "manifest.json").is_file() else ["Internal"]
+    if "imported" in state:
+        datasets.append("Imported JSON")
+    return datasets
+
+
+def initialize():
+    if "engine" in state:
+        return
+    state.algorithm = HILL
+    state.dataset = available_datasets()[0]
+    state.benchmark_choice = "Medium"
+    state.shared_case = DEFAULT_CASE
+    select_benchmark()

@@ -1,15 +1,23 @@
-"""Lossless adapter for the supplied benchmarks_v2 family of directed weekday cases."""
+"""Read v2 cases and export the paths driven by the simulator."""
 from __future__ import annotations
 
+import json
 from math import cos, sin, tau
-
-from shared.benchmarks_v2.benchmark import validate_case
+from pathlib import Path
 
 from .city import validate
 
+DATA = Path(__file__).resolve().parents[1] / "shared" / "benchmarks_v2"
+
+
+def load_manifest():
+    return json.loads((DATA / "manifest.json").read_text(encoding="utf-8"))
+
 
 def convert_case(case):
-    """Preserve native road IDs/costs, station IDs, truck starts and scheduled closures."""
+    """Convert v2 station, road, truck and closure data to a simulator scenario."""
+    from shared.benchmarks_v2.benchmark import validate_case
+
     try:
         if not isinstance(case, dict):
             raise ValueError("Expected a v2 JSON object.")
