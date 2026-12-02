@@ -12,7 +12,7 @@ SURPLUS = "#89d6a8"
 DEFICIT = "#f3a5ab"
 BALANCED = "#c3d2dc"
 CLOSED_ROAD = "#ff8591"
-HEAVY_TRAFFIC = "#df9e65"
+HEAVY_TRAFFIC = "#7f9aab"  # Neutral, so only vans use strong colours
 MAP_BG = "#122a3a"
 MAP_TEXT = "#e3eef4"
 CHART_FONT = "Avenir Next, Segoe UI, sans-serif"
@@ -42,8 +42,13 @@ def _traffic_color(multiplier):
     if multiplier >= 1.65:
         return HEAVY_TRAFFIC
     if multiplier >= 1.25:
-        return "#7894a4"
-    return "#5a7689"
+        return "#5b778a"
+    return "#3f5a6b"
+
+
+def _road_width(color, directed):
+    width = 2 if directed else 4
+    return width + (.7 if color == HEAVY_TRAFFIC else 0)
 
 
 def _add_roads(fig, roads, points, directed):
@@ -68,7 +73,7 @@ def _add_roads(fig, roads, points, directed):
         markers[(color, blocked)].append((u[0]+dx*k+ox, u[1]+dy*k+oy, caption, degrees(atan2(dx, dy))))
     for (color, blocked), (xs, ys) in segments.items():
         fig.add_scatter(x=xs, y=ys, mode="lines",
-                        line=dict(color=color, width=2 if directed else 4, dash="dash" if blocked else "solid"),
+                        line=dict(color=color, width=_road_width(color, directed), dash="dash" if blocked else "solid"),
                         hoverinfo="skip")
     for (color, blocked), group in markers.items():
         xs, ys, labels, angles = zip(*group)
@@ -80,8 +85,10 @@ def _add_roads(fig, roads, points, directed):
                         hovertemplate="%{text}<extra></extra>")
 
 
-def _add_routes(fig, vans, points):
+def _add_routes(fig, vans, points, focus=None):
     for index, van in enumerate(vans):
+        if focus == "none" or (focus not in (None, "all") and van["id"] != focus):
+            continue
         xs, ys = [], []
         # A fixed offset per van keeps common roads visible in both directions.
         offset = (index - (len(vans) - 1) / 2) * 0.48
@@ -96,7 +103,7 @@ def _add_routes(fig, vans, points):
             xs.extend((u[0] + ox, v[0] + ox, None))
             ys.extend((u[1] + oy, v[1] + oy, None))
         fig.add_scatter(x=xs, y=ys, mode="lines", name=van["id"],
-                        line=dict(color=van_color(index), width=3, dash="dot" if van["changed"] else "solid"),
+                        line=dict(color=van_color(index), width=3.6, dash="dot" if van["changed"] else "solid"),
                         hoverinfo="skip")
 
 
@@ -132,7 +139,7 @@ def _add_zones(fig, zones, points):
                                borderpad=1, showarrow=False)
 
 
-def _add_vans(fig, vans, points):
+def _add_vans(fig, vans, points, focus=None):
     at_node = {}
     for index, van in enumerate(vans):
         edge = van["edge"]
@@ -148,7 +155,8 @@ def _add_vans(fig, vans, points):
             offset = at_node.get(key, 0)
             at_node[key] = offset + 1
             x += (3.8 + 3.2 * offset) * (1 if x < 82 else -1)
-        fig.add_scatter(x=[x], y=[y], mode="markers+text", text=[van["id"]],
+        dimmed = focus not in (None, "all", "none") and van["id"] != focus
+        fig.add_scatter(x=[x], y=[y], mode="markers+text", text=[van["id"]], opacity=.35 if dimmed else 1,
                         textposition="middle center", textfont=dict(size=10, color="#141418"),
                         marker=dict(size=23, symbol="square", color=van_color(index),
                                     line=dict(color=MAP_BG, width=1.5)),
@@ -156,16 +164,17 @@ def _add_vans(fig, vans, points):
                                        f'Load {van["load"]}/{CAPACITY} · {van["distance"]:.2f} km<extra></extra>'))
 
 
-def city_map(state):
+def city_map(state, focus=None):
+    """focus: None or "all" draws every remaining route, "none" hides them, a van ID shows one."""
     fig = go.Figure()
     points = _xy(state["zones"])
     _add_roads(fig, state["roads"], points, state.get("directed", False))
-    _add_routes(fig, state["vans"], points)
+    _add_routes(fig, state["vans"], points, focus)
     _add_zones(fig, state["zones"], points)
-    _add_vans(fig, state["vans"], points)
+    _add_vans(fig, state["vans"], points, focus)
     axis = dict(showgrid=True, gridcolor="#213c4d", zeroline=False, showticklabels=False,
                 showline=False, ticks="", fixedrange=False)
-    fig.update_layout(height=370, margin=dict(l=8, r=8, t=10, b=8), dragmode="pan",
+    fig.update_layout(height=430, margin=dict(l=8, r=8, t=10, b=8), dragmode="pan",
                       paper_bgcolor=MAP_BG, plot_bgcolor=MAP_BG, showlegend=False,
                       font=dict(family=CHART_FONT, color=MAP_TEXT),
                       xaxis=dict(**axis, range=[-1, 101], dtick=10),

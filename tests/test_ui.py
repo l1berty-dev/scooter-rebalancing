@@ -53,14 +53,14 @@ def test_shared_default_and_fleet_comparison():
 
 def test_reviewer_landing_explains_shared_tools_and_hides_generator_settings():
     app = open_app()
-    assert {tab.label for tab in app.tabs} >= {"Simulation", "Provided visualizer", "How we evaluate"}
+    assert {tab.label for tab in app.tabs} >= {"Simulation", "Replay in benchmark visualizer", "How we evaluate"}
     assert app.selectbox(key="dataset").label == "Scenario source"
     assert "provided" in app.selectbox(key="shared_case").label.lower()
     assert not [widget for widget in app.number_input if widget.key == "config_seed"]
-    assert any("other teams" in text.value for text in app.markdown)
+    assert any("benchmark team" in text.value for text in app.markdown)
     app.button(key="solve_for_visualizer").click().run()
     labels = {button.proto.label for button in app.get("download_button")}
-    assert "Download visualizer files (ZIP)" in labels
+    assert "Download replay (HTML)" in labels
     assert app.session_state["engine"].metrics()["deadline_met"]
     assert not app.exception
 
@@ -129,4 +129,27 @@ def test_internal_and_partial_runs_offer_report_and_csv_without_shared_solution(
     assert "Download solution (JSON)" not in labels
     assert "Download case (JSON)" not in labels
     assert app.session_state["engine"].time == 1
+    assert not app.exception
+
+
+def test_manual_closure_is_replayed_with_our_replan_in_the_benchmark_visualizer():
+    app = open_app()
+    app.selectbox(key="dataset").set_value("Internal").run()
+    app.selectbox(key="benchmark_choice").set_value("Road closure").run()
+    for _ in range(7):
+        app.button(key="step_sim").click().run()
+    app.selectbox(key="road_selection").set_value("R03").run()
+    app.button(key="block_road").click().run()
+    app.button(key="finish_sim").click().run()
+    engine = app.session_state["engine"]
+    assert engine.reroutes and engine.reroutes[0]["closed_edge_ids"] == ["R03"]
+    assert "Download replay (HTML)" in {button.proto.label for button in app.get("download_button")}
+    assert not app.exception
+
+
+def test_route_focus_hides_other_routes():
+    app = open_app()
+    app.radio(key="route_focus").set_value("v0").run()
+    assert app.session_state["route_focus"] == "v0"
+    app.radio(key="route_focus").set_value("none").run()
     assert not app.exception

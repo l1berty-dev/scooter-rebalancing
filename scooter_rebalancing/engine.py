@@ -77,6 +77,8 @@ class Engine:
         self.plan_history = []
         self.planning_ms = 0.0
         self.replannings = 0
+        self.reroutes = []  # Replans caused by road changes, in the shared visualizer's log format
+        self.manual_road_changes = []  # Closures and reopenings entered during the run
         self._announced = None
         self._plan("Initial allocation")
         self._check()
@@ -146,7 +148,10 @@ class Engine:
                 node = destination
         return assignments
 
-    def _plan(self, reason, keep_bookings=False):
+    def _road_ids(self, nodes):
+        return [self.graph[a][b]["id"] for a, b in zip(nodes, nodes[1:]) if a != b]
+
+    def _plan(self, reason, keep_bookings=False, log_reroutes=False):
         started = perf_counter()
         fleet = []
         for van in self.vans:
@@ -173,6 +178,7 @@ class Engine:
         sheets = []
         for v, start in zip(self.vans, fleet):
             old = (self._route(v), self._tasks(v))
+            old_leg = [start["node"], *v.visits[0].steps] if v.visits else []
             node = start["node"]
             visits = deque()
             legs = []
@@ -188,6 +194,8 @@ class Engine:
             v.changed = bool(self.plan_history) and old != (self._route(v), self._tasks(v))
             if v.changed:
                 self._log("Route replanning", f"{v.id} route recalculated.", van=v.id)
+                if log_reroutes and legs and self._hits_closure(old[0], v):
+                    self._record_reroute(v, start["node"], old[0], old_leg, legs[0])
             sheets.append(dict(van=v.id, projected_start=start["node"], ready=start["ready"],
                                initial_load=v.load, legs=legs))
         self.planning_ms += (perf_counter() - started) * 1000
@@ -197,9 +205,24 @@ class Engine:
                                       inventory=dict(self.current), targets=dict(self.target),
                                       blocked_roads=[r["id"] for r in self.roads.values() if r["blocked"]]))
 
+    def _hits_closure(self, route, van):
+        return any(self.roads[rid]["blocked"] for rid in self._road_ids(route[1:] if van.crossing else route))
+
+    def _record_reroute(self, van, node, old_route, old_leg, new_leg):
+        stations = {z["id"]: z.get("station_id") or z["id"] for z in self.scenario["zones"]}
+        old_roads = self._road_ids(old_route[1:] if van.crossing else old_route)
+        closed = sorted({rid for rid in old_roads if self.roads[rid]["blocked"]})
+        self.reroutes.append(dict(
+            at_minute=self.time, truck_id=van.id, node_id=node, station_id=stations[new_leg["zone"]],
+            closed_edge_ids=closed, old_edge_ids=self._road_ids(old_leg),
+            new_edge_ids=self._road_ids(new_leg["path"])))
+
     def set_road(self, road_id, blocked):
         """Change road availability for future departures."""
-        return self._change_roads([(road_id, blocked)])
+        changed = self._change_roads([(road_id, blocked)])
+        if changed:
+            self.manual_road_changes.append(dict(time=self.time, road=road_id, blocked=blocked))
+        return changed
 
     def _change_roads(self, changes):
         reasons = []
@@ -225,7 +248,7 @@ class Engine:
         if not reasons:
             return False
         keep_bookings = self.scenario.get("source") == "benchmarks_v2"
-        self._plan(", ".join(reasons), keep_bookings=keep_bookings)
+        self._plan(", ".join(reasons), keep_bookings=keep_bookings, log_reroutes=True)
         self._announce()
         return True
 
@@ -404,6 +427,7 @@ class Engine:
     def report(self):
         return dict(scenario=deepcopy(self.original), algorithm=self.algorithm, status=self.status,
                     time=self.time, period=self.period, finished=self.finished,
+                    reroutes=deepcopy(self.reroutes), manual_road_changes=deepcopy(self.manual_road_changes),
                     metrics=self.metrics(), deadline=self.deadline, allocation_plans=deepcopy(self.plan_history),
                     initial_inventory={z["id"]: z["current"] for z in self.original["zones"]},
                     final_inventory=dict(self.current), targets=dict(self.target), events=deepcopy(self.events),

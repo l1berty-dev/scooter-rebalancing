@@ -1,66 +1,58 @@
 """Explain and expose the supplied benchmark tools without editing their source."""
-import io
-import json
-import zipfile
 from html import escape
-from pathlib import Path
 
 import streamlit as st
 import streamlit.components.v1 as components
 
-from ..reporting import evaluated_solution
+from ..replay import VISUALIZER, check, prefilled_html, replay_inputs
 from . import session
-
-VISUALIZER = Path(__file__).resolve().parents[2] / "shared" / "vizualizator.html"
 
 
 def isolated_visualizer_html(source):
     return ('<iframe title="Provided benchmark visualizer" sandbox="allow-scripts allow-downloads" '
-            'style="width:100%;height:920px;border:0" '
+            'style="width:100%;height:860px;border:0;border-radius:14px" '
             f'srcdoc="{escape(source, quote=True)}"></iframe>')
 
 
-def visualizer_bundle(case, solution, evaluation):
-    stream = io.BytesIO()
-    with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
-        for name, value in (("case.json", case), ("solution.json", solution), ("evaluation.json", evaluation)):
-            archive.writestr(name, json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False))
-        archive.writestr("READ_ME.txt", "These are the provided input and our verified solution.\n"
-                         "In the provided visualizer, load case.json as Case JSON and solution.json as Solution JSON.\n"
-                         "Press Start to replay. evaluation.json records the independent evaluator results.\n")
-    return stream.getvalue()
+def _slug(name):
+    return "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in name).strip("._") or "run"
 
 
-def render_provided_visualizer():
-    st.subheader("Replay our result in the other team's visualizer")
-    st.markdown("The supplied HTML is a **viewer**, not our solver. It animates the case and solution files you load. "
-                "Our own simulation is in the first tab. The viewer below is embedded from the original file without editing it.")
+def render_replay():
+    """Open the finished run in the other team's visualizer, already loaded."""
     report = session.state.engine.report()
-    case = report["scenario"].get("source_case")
-    if not isinstance(case, dict) or case.get("version") != 2:
-        st.info("Select Provided benchmark cases in the sidebar to prepare files for this viewer.")
-    else:
-        solution, evaluation, reason = evaluated_solution(report)
-        if solution is None:
-            st.button("Calculate this case for the visualizer", key="solve_for_visualizer", on_click=session.finish_run,
-                      disabled=report["finished"])
-            st.caption(reason)
-        else:
-            st.success(f'Our solution passes the provided evaluator: {evaluation["distance_km"]:.2f} km, '
-                       f'{evaluation["makespan_minutes"]:.2f} min, no remaining deficit.')
-            st.download_button("Download visualizer files (ZIP)", visualizer_bundle(case, solution, evaluation),
-                               file_name="visualizer-files.zip", mime="application/zip", key="visualizer_bundle", on_click="ignore")
-    st.markdown("1. Calculate the case above and download the ZIP.\n"
-                "2. Extract it. In the viewer, choose **case.json** under **Case JSON** and **solution.json** under **Solution JSON**.\n"
-                "3. Press **Start** inside the viewer. Its distance and completion time should match our result.")
-    if VISUALIZER.is_file():
-        st.download_button("Download original visualizer (HTML)", VISUALIZER.read_bytes(), file_name="vizualizator.html",
-                           mime="text/html", key="download_visualizer", on_click="ignore")
-        if st.checkbox("Open the provided visualizer here", key="show_provided_visualizer"):
-            components.html(isolated_visualizer_html(VISUALIZER.read_text(encoding="utf-8")), height=950, scrolling=True)
-    else:
+    if not report["finished"]:
+        st.markdown("The benchmark team's visualizer replays a **finished** run. "
+                    "Finish the run here, or in the Simulation tab after closing roads, to open it.")
+        st.button("Run to end and open replay", key="solve_for_visualizer", type="primary",
+                  on_click=session.finish_run)
+        return
+    try:
+        case, solution, note = replay_inputs(report)
+        evaluation = check(case, solution)
+    except (ValueError, KeyError) as exc:
+        st.warning(f"This run cannot be replayed in the benchmark visualizer. {exc}")
+        return
+    if not VISUALIZER.is_file():
         st.warning("The provided HTML viewer is missing from this installation.")
-    st.caption("The files can also be opened locally in a separate browser window. No account or internet connection is needed.")
+        return
+    reroutes = report["reroutes"]
+    status = "complete" if evaluation["complete"] else "incomplete"
+    info, download = st.columns([4, 1.2], vertical_alignment="center")
+    info.markdown(f'Supplied evaluator: **{status}** · {evaluation["distance_km"]:.2f} km · '
+                  f'{evaluation["makespan_minutes"]:.2f} min · {len(reroutes)} replans after closures')
+    html = prefilled_html(case, solution, reroutes, VISUALIZER.read_text(encoding="utf-8"))
+    download.download_button("Download replay (HTML)", html, file_name=f'{_slug(case["id"])}.replay.html',
+                             mime="text/html", key="download_replay", on_click="ignore", width="stretch",
+                             help="One offline file with the viewer, case, our solution and replans.")
+    makespan = report["metrics"]["makespan"]
+    if makespan is not None and abs(makespan - evaluation["makespan_minutes"]) > 1e-6:
+        st.caption(f"Our simulator finished at {makespan:.2f} min. The viewer has no waiting action, "
+                   "so vans that waited for a new assignment start earlier there. Distances are identical.")
+    if note:
+        st.caption(note)
+    components.html(isolated_visualizer_html(html), height=880, scrolling=False)
+    st.caption("Viewer by the benchmark team, used unchanged. Press Start or Space to play; click a station for details.")
 
 
 def render_evaluation_guide():
@@ -69,7 +61,7 @@ def render_evaluation_guide():
         {"Part": "Provided benchmark cases", "Owner": "Other teams", "Role": "1,000 fixed cities with stock, targets, vans, traffic, deadlines and closures."},
         {"Part": "Route planning and simulation", "Owner": "Our team", "Role": "Greedy allocation, UCS paths, hill climbing, live road changes and route sheets."},
         {"Part": "Provided evaluator", "Owner": "Other teams", "Role": "Replays our submitted roads and checks stock, van capacity, closures and the deadline."},
-        {"Part": "Provided visualizer", "Owner": "Other teams", "Role": "An independent animation of the input case and our exported solution."},
+        {"Part": "Provided visualizer", "Owner": "Other teams", "Role": "Replays the input case with our solution and replan log in the Replay tab."},
     ])
     st.markdown("**A successful result** resolves every station's deficit, leaves all vans empty and meets the deadline. "
                 "Compare total fleet distance and the last van's completion time after checking these conditions.")
@@ -79,7 +71,8 @@ def render_evaluation_guide():
                 "It does not select an algorithm and is not needed to run a provided case.")
     st.markdown("**Road closures:** the shared cases contain scheduled events. To demonstrate a new event arriving during a trip, "
                 "choose Our demonstration scenarios → Road closure, step to minute 7 and close R03. "
-                "The van finishes its current crossing and replans from the next junction.")
+                "The van finishes its current crossing and replans from the next junction. "
+                "After Run to end, the Replay tab shows the same closure and the ⟳ replan in the benchmark visualizer.")
     with st.expander("Technical details and benchmark format"):
         st.caption(f'Input ID: {session.state.engine.original["name"]}')
         st.markdown("Solutions contain explicit `edge_ids`, so the provided evaluator checks our own paths. "

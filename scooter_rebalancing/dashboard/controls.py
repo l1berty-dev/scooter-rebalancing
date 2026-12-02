@@ -16,7 +16,7 @@ def render_sidebar():
                     'stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">'
                     '<path d="M3 16h6l6-9h6M3 11h4m10 3h4"/></svg></span>ScooterRebalancing</div>', unsafe_allow_html=True)
         st.selectbox("Scenario source", session.available_datasets(), key="dataset", on_change=session.select_benchmark,
-                     format_func=lambda value: {"Shared v2": "Provided benchmark cases", "Internal": "Our demonstration scenarios",
+                     format_func=lambda value: {"Shared v2": "Benchmark v2", "Internal": "Our demo scenarios",
                                                 "Imported JSON": "Uploaded case"}[value])
         if state.dataset == "Internal":
             st.caption("Scenarios created by our team for demonstrations and stress tests. These are separate from the provided benchmark.")
@@ -24,7 +24,7 @@ def render_sidebar():
                          key="benchmark_choice", on_change=session.select_benchmark)
         elif state.dataset == "Shared v2":
             cases = list(session.shared_index())
-            st.selectbox("Case from the provided benchmark", cases,
+            st.selectbox("Provided case", cases,
                          key="shared_case", on_change=session.select_benchmark,
                          help="A fixed input supplied by the benchmark team: city, scooter stock, targets, vans, traffic and closures.")
             st.caption("All 1,000 supplied cases are included. Their inputs are used unchanged.")
@@ -61,7 +61,7 @@ def render_playback():
         step.button("Step +1 min", key="step_sim", on_click=session.step_run,
                     disabled=state.playing or terminal, width="stretch")
         reset.button("Reset", key="reset_sim", on_click=session.reset_run, width="stretch")
-        speed.select_slider("Playback speed", options=[1, 3, 10, 30], value=3, key="speed",
+        speed.select_slider("Playback speed", options=[1, 3, 10, 30], value=3, key="speed", on_change=session.change_speed,
                             format_func=lambda value: f"{value} min/s",
                             help="Simulated minutes per real second. Changing speed keeps your current progress.")
 

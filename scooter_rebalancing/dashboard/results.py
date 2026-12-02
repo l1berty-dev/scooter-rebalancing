@@ -14,10 +14,9 @@ def _download_json(label, value, filename, key):
                        file_name=filename, mime="application/json", key=key, on_click="ignore")
 
 
-def render_results(engine, snap):
+def render_route_sheets(engine):
     report = engine.report()
     rows = route_sheet_rows(report)
-    st.subheader("Route sheets")
     st.caption("Actually served stops and roads. Arrival times are minutes from the start of the run.")
     if not report["finished"]:
         st.caption("The run is not finished. These tables contain only stops already served.")
@@ -34,10 +33,14 @@ def render_results(engine, snap):
             else:
                 st.caption("No stops served yet.")
 
+
+
+def render_downloads(engine, snap):
+    report = engine.report()
     slug = re.sub(r"[^A-Za-z0-9._-]+", "_", report["scenario"]["name"]).strip("._") or "simulation"
     tag = next(tag for tag, name in ALGORITHM_BY_TAG.items() if name == report["algorithm"])
     prefix = f'{slug}.{tag}.t{report["time"]:g}'
-    with st.expander("Download results", expanded=True):
+    with st.container():
         st.caption(f'Snapshot at +{report["time"]:.2f} min. Deadline status: {report["metrics"]["deadline_status"]}.')
         report["snapshot"] = snap
         _download_json("Download report (JSON)", report, f"{prefix}.report.json", "download_report")

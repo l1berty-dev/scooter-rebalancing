@@ -9,6 +9,7 @@ from ..benchmark import fleet_comparison, load_scenario, parse_scenario
 from ..city import generate
 from ..engine import HILL, Engine
 from ..shared import DATA, load_manifest
+from . import livemap
 
 DEFAULT_CASE = "easy_daytime_s11"
 state = st.session_state
@@ -84,6 +85,8 @@ def reset_run():
 def toggle_run():
     state.playing = not state.playing
     state.last_tick = monotonic()
+    state.play_speed = state.speed
+    state.play_started = state.last_tick
 
 
 def update_playback():
@@ -93,7 +96,7 @@ def update_playback():
     now = monotonic()
     elapsed = now - state.last_tick
     if elapsed > 0.025:
-        state.engine.advance(elapsed * state.speed)
+        state.engine.advance(elapsed * state.get("play_speed", state.speed))
         state.last_tick = now
     if state.engine.finished:
         state.playing = False
@@ -101,9 +104,47 @@ def update_playback():
     return False
 
 
+def change_speed():
+    """Keep progress at the old speed, then continue at the new one."""
+    if state.playing:
+        update_playback()
+    state.play_speed = state.speed
+
+
+# Animated map. The browser animates a timeline; the HTML must stay identical between
+# reruns of one playback segment, or the iframe reloads and the animation restarts.
+def _map_signature(playing):
+    engine = state.engine
+    base = (id(engine), len(engine.manual_road_changes), engine.period, state.get("route_focus", "all"))
+    if playing:
+        return base + ("play", state.get("play_speed", state.speed), state.get("play_started"))
+    return base + ("still", round(engine.time, 9), len(engine.events), engine.replannings)
+
+
+def map_html():
+    playing = state.playing
+    key = _map_signature(playing)
+    cached = state.get("map_cache")
+    if cached and cached[0] == key:
+        return cached[1]
+    focus = state.get("route_focus", "all")
+    if playing:
+        html = livemap.build(state.engine, end=None, rate=state.get("play_speed", state.speed),
+                             focus=focus, server_clock=True)
+    else:
+        html = livemap.build(state.engine, focus=focus)
+    state.map_cache = (key, html)
+    return html
+
+
 def step_run():
     state.playing = False
-    state.engine.advance(1.0)
+    engine = state.engine
+    # Animate the minute over 0.6 s from the state before it.
+    html = livemap.build(engine, start=engine.time, end=engine.time + 1.0, rate=1 / 0.6,
+                         focus=state.get("route_focus", "all"))
+    engine.advance(1.0)
+    state.map_cache = (_map_signature(False), html)
 
 
 def finish_run():

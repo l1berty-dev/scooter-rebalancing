@@ -137,24 +137,6 @@ def test_waiting_van_is_not_verified_from_matching_fleet_aggregates():
     assert solution is None and evaluation is None and reason
 
 
-def test_visualizer_zip_contains_the_original_case_and_a_replayable_solution():
-    import zipfile
-    from scooter_rebalancing.dashboard.provided import visualizer_bundle
-    from scooter_rebalancing.reporting import evaluated_solution
-    from shared.benchmarks_v2.benchmark import evaluate
-
-    case = control_case()
-    solution, evaluation, reason = evaluated_solution(Engine(convert_case(case)).run().report())
-    assert not reason
-    with zipfile.ZipFile(io.BytesIO(visualizer_bundle(case, solution, evaluation))) as bundle:
-        exported_case = json.loads(bundle.read("case.json"))
-        assert exported_case == case
-        replay = evaluate(exported_case, json.loads(bundle.read("solution.json")))
-        assert replay["complete"] and replay["makespan_minutes"] == 8
-        assert replay["distance_km"] == pytest.approx(4.9)
-        assert json.loads(bundle.read("evaluation.json"))["complete"]
-
-
 def test_embedded_viewer_has_an_opaque_origin_and_preserves_its_source():
     from html.parser import HTMLParser
     from scooter_rebalancing.dashboard.provided import isolated_visualizer_html

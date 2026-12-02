@@ -6,10 +6,10 @@ import pandas as pd
 import streamlit as st
 
 from ..planner import CAPACITY
-from ..visuals import BALANCED, CLOSED_ROAD, DEFICIT, HEAVY_TRAFFIC, SURPLUS, city_map, fleet_chart, van_color
-from . import session
+from ..visuals import BALANCED, CLOSED_ROAD, DEFICIT, HEAVY_TRAFFIC, SURPLUS, fleet_chart, van_color
+from . import livemap, session
 from .controls import render_road_controls
-from .results import render_results
+from .results import render_downloads, render_route_sheets
 
 state = st.session_state
 
@@ -75,16 +75,22 @@ def map_panel(snap):
                 <span class="closure-count{closed_class}">{closed} closed</span>
             </div>
             """)
-        st.plotly_chart(city_map(snap), key="city_network", theme=None,
-                        config={"displaylogo": False, "displayModeBar": "hover", "scrollZoom": False,
-                                "modeBarButtonsToRemove": ["select2d", "lasso2d"]})
-        st.caption("Surplus zones have scooters to collect; deficit zones need deliveries. Each van carries up to 10 scooters.")
+        options = ["all", *(van["id"] for van in snap["vans"]), "none"]
+        if state.get("route_focus") not in options:
+            state.route_focus = "all"
+        st.radio("Routes on map", options, key="route_focus", horizontal=True,
+                 format_func=lambda value: {"all": "All vans", "none": "Hide routes"}.get(value, value),
+                 help="Show the remaining route of one van to read busy maps more easily.")
+        livemap.render(session.map_html())
+        st.caption("Coloured lines are the routes still ahead; a dashed ring marks each van's next stop. "
+                   "The ten cells under a van show its load. Hover over a station, van or road for details.")
         items = [f'<span><i class="swatch" style="background:{color}"></i>{label}</span>'
                  for label, color in (("Surplus +", SURPLUS), ("Deficit −", DEFICIT), ("Balanced", BALANCED))]
         items.extend([
             f'<span><i class="line-key" style="--key-color:{HEAVY_TRAFFIC}"></i>Heavy traffic</span>',
             f'<span><i class="line-key closed-key" style="--key-color:{CLOSED_ROAD}"></i>Closed</span>',
-            '<span><i class="line-key change-key"></i>Replanned</span>',
+            '<span><b style="color:#f5b54a">⟳</b>&nbsp;Replan</span>',
+            '<span><i class="line-key" style="--key-color:#e3eef4"></i>Ring: stock vs target</span>',
         ])
         for index, van in enumerate(snap["vans"]):
             color = van_color(index)
@@ -119,13 +125,12 @@ def fleet_table(snap):
 
 def event_table(snap):
     events = snap["events"]
-    with st.expander(f'Event log · {len(events)} events', expanded=False):
-        if events:
-            st.dataframe(pd.DataFrame([{"Time (+min)": round(event["time"], 2),
-                                        "Event": event["type"], "Details": event["message"]}
-                                       for event in events]), hide_index=True, width="stretch", height=225)
-        else:
-            st.caption("No events yet.")
+    if events:
+        st.dataframe(pd.DataFrame([{"Time (+min)": round(event["time"], 2),
+                                    "Event": event["type"], "Details": event["message"]}
+                                   for event in reversed(events)]), hide_index=True, width="stretch", height=320)
+    else:
+        st.caption("No events yet.")
 
 
 def render_dispatch():
@@ -140,11 +145,18 @@ def render_dispatch():
             render_road_controls(snap)
         with summary:
             render_summary(snap)
-    st.subheader("Vans and cargo")
-    st.caption(f'{snap["metrics"]["total_scooters"]} scooters in the simulation.')
-    fleet_table(snap)
-    render_results(state.engine, snap)
-    event_table(snap)
+    events = len(snap["events"])
+    vans, sheets, downloads, log = st.tabs(["Vans and cargo", "Route sheets", "Download results",
+                                             f"Event log ({events})"])
+    with vans:
+        st.caption(f'{snap["metrics"]["total_scooters"]} scooters in the simulation.')
+        fleet_table(snap)
+    with sheets:
+        render_route_sheets(state.engine)
+    with downloads:
+        render_downloads(state.engine, snap)
+    with log:
+        event_table(snap)
 
 
 def render_fleet_comparison():

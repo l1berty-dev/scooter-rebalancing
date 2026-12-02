@@ -21,7 +21,7 @@ header[data-testid="stHeader"] {
 
 [data-testid="stMainBlockContainer"] {
     max-width: 1540px;
-    padding: 2rem clamp(1.2rem, 3vw, 2.8rem) 2.8rem;
+    padding: 1.2rem clamp(1.2rem, 3vw, 2.8rem) 2.8rem;
 }
 
 [data-testid="stSidebar"] {
@@ -425,4 +425,35 @@ button:focus-visible,
         width: 100%;
         min-width: 0;
     }
+}
+
+/* Compact case heading: name, source, algorithm and fleet on two short lines. */
+.case-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .65rem;
+    margin: -.55rem 0 .1rem;
+    color: var(--quiet);
+    font-size: .88rem;
+}
+
+.case-meta span {
+    padding-left: .65rem;
+    border-left: 1px solid #c5d5dc;
+}
+
+.st-key-road_network [data-testid="stRadio"] p,
+.st-key-road_network [data-testid="stRadio"] label,
+.st-key-road_network [data-testid="stWidgetLabel"] p {
+    color: var(--map-text) !important;
+    font-size: .82rem;
+}
+
+.st-key-road_network [data-testid="stRadio"] [role="radiogroup"] {
+    gap: .2rem 1.1rem;
+}
+
+.st-key-road_network [data-testid="stRadio"] svg,
+.st-key-road_network [data-testid="stTooltipIcon"] {
+    color: var(--map-text);
 }
