@@ -1,0 +1,12 @@
+.git
+.github
+.venv
+.env*
+**/__pycache__
+**/.pytest_cache
+**/.DS_Store
+.streamlit/secrets.toml
+docs
+presentation
+results
+shared/benchmarks_v2/results

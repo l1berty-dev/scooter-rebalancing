@@ -2,7 +2,23 @@
 
 A Streamlit simulator for moving shared scooters from surplus to deficit stations. Vans follow a weighted road graph, carry up to ten scooters each and replan when a road closes. The app and CLI use the same simulator.
 
-## Run locally
+## Run with Docker
+
+Start Docker and run this from the repository root.
+
+```bash
+docker compose up --build
+```
+
+Open [localhost:8501](http://127.0.0.1:8501). The app includes the shared v2 cases and runs offline after the image is built. To use another port, set `SCOOTER_PORT=8502` in a local `.env` file before starting. Use `docker compose down` to stop the container.
+
+To run the test suite in the same environment, build the test stage.
+
+```bash
+docker build --target test .
+```
+
+## Run with Python
 
 Use Python 3.11 or later. Run these commands from the repository root. Once the dependencies are installed, the app runs offline.
 
@@ -38,6 +54,23 @@ The [shared v2 results](results/shared_v2/summary.csv) compare the project's two
 With hill climbing, fleet distance fell on 888 cases, stayed the same on 88 and rose on 24. The makespan is the time when the last van finishes. The planners are heuristics, so these runs give a comparison against this project's greedy planner.
 
 See the [internal benchmark results](results/summary.csv) for stalled and late runs, the [fleet results](results/fleet.csv) for the comparison by fleet size and the [benchmark guide](docs/BENCHMARK_FORMAT.md) for exporting and replaying individual routes.
+
+## CI/CD
+
+GitHub Actions runs the test suite inside Docker on pull requests and pushes to `main`. It also starts the app with Compose and waits for the health check. After a successful run on `main`, the workflow publishes a Linux image for AMD64 and ARM64 to GitHub Container Registry. Use `latest` for the latest verified build or `sha-<full-commit-sha>` for a specific revision. [Workflow](.github/workflows/ci-cd.yml)
+
+To run the published image, first sign in to GHCR with a GitHub account that has package access. Use a classic personal access token with `read:packages` as the password. [GitHub registry authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)
+
+```bash
+docker login ghcr.io -u YOUR_GITHUB_USERNAME
+docker run --rm --pull always -p 127.0.0.1:8501:8501 ghcr.io/l1berty-dev/scooter-rebalancing:latest
+```
+
+When changing `requirements.txt`, regenerate the Python 3.12 dependency pins used by Docker.
+
+```bash
+uv pip compile --python-version 3.12 --universal --no-header --no-annotate requirements.txt --output-file requirements.lock
+```
 
 ## Implementation
 
