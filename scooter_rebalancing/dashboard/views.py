@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from ..planner import CAPACITY
-from ..visuals import BALANCED, DEFICIT, SURPLUS, city_map, fleet_chart, van_color
+from ..visuals import BALANCED, CLOSED_ROAD, DEFICIT, HEAVY_TRAFFIC, SURPLUS, city_map, fleet_chart, van_color
 from . import session
 from .controls import render_road_controls
 
@@ -19,45 +19,71 @@ def clock_label(snap):
     return f"{minute // 60:02d}:{minute % 60:02d}"
 
 
-def metric_cell(label, value, unit, hint):
-    return (f'<div class="metric"><div class="metric-label">{label}</div><div class="metric-value">{value}'
-            f'<span class="unit">{unit}</span></div><div class="metric-hint">{hint}</div></div>')
-
-
-def render_metrics(snap):
+def render_summary(snap):
     metrics = snap["metrics"]
-    makespan = f'{metrics["makespan"]:.1f}' if metrics["makespan"] is not None else "—"
-    deadline_text = f'Deadline at +{snap["deadline"]:g} min'
-    values = [
-        ("Remaining deficit", metrics["remaining_imbalance"], "scooters", f'{metrics["progress"]:.0f}% resolved'),
-        ("Fleet distance", f'{metrics["total_distance"]:.2f}', "km", ""),
-        ("Makespan", makespan, "min", deadline_text),
-        ("City clock", clock_label(snap), "", f'{snap["period"]} · +{snap["time"]:.1f} min'),
-    ]
-    st.markdown('<div class="metrics">' + "".join(metric_cell(*v) for v in values) + '</div>',
-                unsafe_allow_html=True)
+    mode = snap["status"]
+    if mode == "Running" and not state.playing:
+        mode = "Paused"
+    makespan = metrics["makespan"]
+    completion = "Unavailable" if mode == "Stalled" else "Pending"
+    if makespan is not None:
+        completion = f"{makespan:.1f} min"
+    remaining = metrics["remaining_imbalance"]
+    progress = int(round(metrics["progress"]))
+    st.html(f"""
+        <section class="run-summary" aria-label="Run summary">
+            <div class="section-heading">
+                <h2>Run summary</h2>
+                <span class="run-state state-{mode.lower()}">{mode}</span>
+            </div>
+            <div class="clock">
+                <p>City clock</p>
+                <strong>{clock_label(snap)}</strong>
+                <p>{escape(snap["period"])}, +{snap["time"]:.1f} min</p>
+            </div>
+            <div class="deficit">
+                <div class="deficit-heading"><span>Remaining deficit</span><strong>{remaining} scooters</strong></div>
+                <progress value="{progress}" max="100" aria-label="Deficit resolved"></progress>
+                <small>{progress}% resolved</small>
+            </div>
+            <dl class="run-metrics">
+                <div><dt>Fleet distance</dt><dd>{metrics["total_distance"]:.2f} km</dd></div>
+                <div><dt>Makespan</dt><dd>{completion}</dd></div>
+                <div><dt>Deadline</dt><dd>+{snap["deadline"]:g} min</dd></div>
+            </dl>
+            <p class="run-details">{metrics["active_vans"]} / {len(snap["vans"])} active vans,
+                {metrics["replannings"]} replans</p>
+        </section>
+        """)
+    if mode == "Stalled":
+        st.warning("No more transfers are possible on the current roads.")
 
 
 def map_panel(snap):
-    closed = sum(r["blocked"] for r in snap["roads"])
-    m = snap["metrics"]
-    with st.container(border=True):
-        st.markdown(f'<div class="panel-heading"><h2>City network</h2><span class="map-meta">'
-                    f'{m["zones"]} zones &nbsp; / &nbsp; {len(snap["roads"])} roads &nbsp; / &nbsp; '
-                    f'<span class="{"road-alert" if closed else ""}">{closed} closed</span></span></div>',
-                    unsafe_allow_html=True)
+    roads = snap["roads"]
+    closed = sum(road["blocked"] for road in roads)
+    closed_class = " is-closed" if closed else ""
+    with st.container(key="road_network"):
+        st.html(f"""
+            <div class="section-heading map-heading">
+                <div><h2>Road network</h2><p>{snap["metrics"]["zones"]} zones, {len(roads)} roads</p></div>
+                <span class="closure-count{closed_class}">{closed} closed</span>
+            </div>
+            """)
         st.plotly_chart(city_map(snap), key="city_network", theme=None,
                         config={"displaylogo": False, "displayModeBar": "hover", "scrollZoom": False,
                                 "modeBarButtonsToRemove": ["select2d", "lasso2d"]})
         items = [f'<span><i class="swatch" style="background:{color}"></i>{label}</span>'
                  for label, color in (("Surplus +", SURPLUS), ("Deficit −", DEFICIT), ("Balanced", BALANCED))]
-        items.extend(['<span><i class="heavy-key"></i>Heavy traffic</span>',
-                      '<span><i class="road-key"></i>Closed</span>',
-                      '<span><i class="change-key"></i>Replanned</span>'])
+        items.extend([
+            f'<span><i class="line-key" style="--key-color:{HEAVY_TRAFFIC}"></i>Heavy traffic</span>',
+            f'<span><i class="line-key closed-key" style="--key-color:{CLOSED_ROAD}"></i>Closed</span>',
+            '<span><i class="line-key change-key"></i>Replanned</span>',
+        ])
         for index, van in enumerate(snap["vans"]):
             color = van_color(index)
-            items.append(f'<span style="color:{color}"><b>━</b>{escape(van["id"])}</span>')
-        st.markdown('<div class="legend">' + ''.join(items) + '</div>', unsafe_allow_html=True)
+            items.append(f'<span><i class="line-key" style="--key-color:{color}"></i>{escape(van["id"])}</span>')
+        st.html('<div class="legend">' + ''.join(items) + '</div>')
 
 
 def fleet_table(snap):
@@ -100,29 +126,24 @@ def render_dispatch():
     if state.pop("refresh_controls", False) or session.update_playback():
         st.rerun()
     snap = state.engine.snapshot()
-    m = snap["metrics"]
-    mode = snap["status"]
-    if mode == "Running" and not state.playing:
-        mode = "Paused"
-    st.markdown(f'<div class="dispatch-summary"><span class="play-state">{escape(mode)}</span> &nbsp; '
-                f'<b>{m["total_scooters"]}</b> scooters &nbsp;·&nbsp; '
-                f'<b>{m["active_vans"]}/{len(snap["vans"])}</b> active vans &nbsp;·&nbsp; '
-                f'<b>{m["replannings"]}</b> replans</div>', unsafe_allow_html=True)
-    if snap["status"] == "Stalled":
-        st.warning("No more transfers are possible on the current roads.")
-    render_metrics(snap)
     snap["directed"] = state.engine.original.get("directed", False)
-    map_panel(snap)
-    render_road_controls(snap)
-    st.subheader("Vans")
+    with st.container(key="dispatch_layout"):
+        network, summary = st.columns([2.35, 1], gap="medium")
+        with network:
+            map_panel(snap)
+            render_road_controls(snap)
+        with summary:
+            render_summary(snap)
+    st.subheader("Vans and cargo")
+    st.caption(f'{snap["metrics"]["total_scooters"]} scooters in the simulation.')
     fleet_table(snap)
     event_table(snap)
 
 
 def render_fleet_comparison():
     benchmark = state.engine.original
-    st.write(f'Replay {benchmark["name"]} with two to five vans. Each run uses the same initial stock, '
-             f'{benchmark["period"].lower()} traffic, scheduled road events and {benchmark["deadline"]:g}-minute deadline.')
+    st.subheader("Compare fleet sizes")
+    st.caption(f'Same starting stock, roads and {benchmark["deadline"]:g}-minute deadline for two to five vans.')
     st.button("Compare fleets", key="compare_fleets", type="primary", on_click=session.run_fleet)
     if state.fleet_result is not None:
         comparisons, recommended = state.fleet_result
@@ -130,8 +151,9 @@ def render_fleet_comparison():
             st.success(f"Smallest fleet to meet the deadline: {recommended} vans.")
         else:
             st.warning("None of the tested fleets resolves every deficit by the deadline.")
-        st.plotly_chart(fleet_chart(comparisons, recommended), key="fleet_chart", theme=None,
-                        config={"displayModeBar": False})
+        if any(row["makespan"] is not None for row in comparisons):
+            st.plotly_chart(fleet_chart(comparisons, recommended), key="fleet_chart", theme=None,
+                            config={"displayModeBar": False})
         st.dataframe(pd.DataFrame([{"Vans": r["vans"], "Makespan (min)": r["makespan"],
                                     "Distance (km)": round(r["total_distance"], 2),
                                     "Remaining deficit": r["remaining_imbalance"],

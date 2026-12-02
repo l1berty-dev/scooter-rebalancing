@@ -5,11 +5,17 @@ from math import atan2, degrees, hypot
 
 import plotly.graph_objects as go
 
-VAN_COLORS = ("#72caff", "#f5b566", "#b89bff", "#64e2c2", "#fc8ed0")
-SURPLUS = "#8ae3b5"
-DEFICIT = "#ff758d"
-BALANCED = "#c7cad0"
-MAP_BG = "#191a1d"
+from .planner import CAPACITY
+
+VAN_COLORS = ("#78ccff", "#ffd280", "#c5b4ff", "#6ae7dc", "#edabdc")
+SURPLUS = "#89d6a8"
+DEFICIT = "#f3a5ab"
+BALANCED = "#c3d2dc"
+CLOSED_ROAD = "#ff8591"
+HEAVY_TRAFFIC = "#df9e65"
+MAP_BG = "#122a3a"
+MAP_TEXT = "#e3eef4"
+CHART_FONT = "Avenir Next, Segoe UI, sans-serif"
 
 
 def van_color(index):
@@ -34,10 +40,10 @@ def _xy(zones):
 
 def _traffic_color(multiplier):
     if multiplier >= 1.65:
-        return "#bd8a58"
+        return HEAVY_TRAFFIC
     if multiplier >= 1.25:
-        return "#767782"
-    return "#535660"
+        return "#7894a4"
+    return "#5a7689"
 
 
 def _add_roads(fig, roads, points, directed):
@@ -50,7 +56,7 @@ def _add_roads(fig, roads, points, directed):
         # Give opposite directed arcs their own lane, visible even if one direction closes.
         ox, oy = (-.56 * dy / norm, .56 * dx / norm) if directed else (0, 0)
         blocked = road["blocked"]
-        color = DEFICIT if blocked else _traffic_color(road["multiplier"])
+        color = CLOSED_ROAD if blocked else _traffic_color(road["multiplier"])
         seg_x, seg_y = segments[(color, blocked)]
         seg_x.extend([u[0] + ox, v[0] + ox, None])
         seg_y.extend([u[1] + oy, v[1] + oy, None])
@@ -112,16 +118,17 @@ def _add_zones(fig, zones, points):
                      f'Target {z["target"]}<br>Balance {delta:+d}')
     fig.add_scatter(x=[points[z["id"]][0] for z in stations], y=[points[z["id"]][1] for z in stations],
                     mode="markers+text", text=[z["current"] for z in stations], customdata=hover,
-                    textposition="middle center", textfont=dict(size=10 if dense else 12, color="#17181a"),
-                    marker=dict(size=21 if dense else 29, color=colors, line=dict(width=2, color="#151619")),
+                    textposition="middle center", textfont=dict(size=10 if dense else 12, color=MAP_BG),
+                    marker=dict(size=21 if dense else 29, color=colors, line=dict(width=2, color=MAP_BG)),
                     hovertemplate="%{customdata}<extra></extra>")
     if not dense:
         for z in stations:
             x, y = points[z["id"]]
             delta = z["current"] - z["target"]
+            label = escape(z.get("station_id") or z["name"])
             fig.add_annotation(x=x, y=y, yshift=-21 if y > 45 else 20,
-                               xanchor="center", text=f'{escape(z["name"])} <b>{delta:+d}</b>',
-                               font=dict(size=12, color="#edeef1"), bgcolor=MAP_BG,
+                               xanchor="center", text=f'{label} <b>{delta:+d}</b>',
+                               font=dict(size=11, color=MAP_TEXT), bgcolor=MAP_BG,
                                borderpad=1, showarrow=False)
 
 
@@ -144,9 +151,9 @@ def _add_vans(fig, vans, points):
         fig.add_scatter(x=[x], y=[y], mode="markers+text", text=[van["id"]],
                         textposition="middle center", textfont=dict(size=10, color="#141418"),
                         marker=dict(size=23, symbol="square", color=van_color(index),
-                                    line=dict(color="#17181a", width=1.5)),
+                                    line=dict(color=MAP_BG, width=1.5)),
                         hovertemplate=(f'<b>{escape(van["id"])}</b> · {escape(van["status"])}<br>'
-                                       f'Load {van["load"]}/10 · {van["distance"]:.2f} km<extra></extra>'))
+                                       f'Load {van["load"]}/{CAPACITY} · {van["distance"]:.2f} km<extra></extra>'))
 
 
 def city_map(state):
@@ -156,14 +163,14 @@ def city_map(state):
     _add_routes(fig, state["vans"], points)
     _add_zones(fig, state["zones"], points)
     _add_vans(fig, state["vans"], points)
-    axis = dict(showgrid=True, gridcolor="#25262a", zeroline=False, showticklabels=False,
+    axis = dict(showgrid=True, gridcolor="#213c4d", zeroline=False, showticklabels=False,
                 showline=False, ticks="", fixedrange=False)
-    fig.update_layout(height=390, margin=dict(l=9, r=9, t=7, b=5), dragmode="pan",
+    fig.update_layout(height=370, margin=dict(l=8, r=8, t=10, b=8), dragmode="pan",
                       paper_bgcolor=MAP_BG, plot_bgcolor=MAP_BG, showlegend=False,
-                      font=dict(family="Arial, sans-serif", color="#edeef1"),
+                      font=dict(family=CHART_FONT, color=MAP_TEXT),
                       xaxis=dict(**axis, range=[-1, 101], dtick=10),
                       yaxis=dict(**axis, range=[0, 60], dtick=10),
-                      hoverlabel=dict(bgcolor="#27282c", font_color="#fff"),
+                      hoverlabel=dict(bgcolor="#1e4053", font_color=MAP_TEXT),
                       uirevision=tuple(points))
     return fig
 
@@ -172,14 +179,23 @@ def fleet_chart(rows, recommended):
     labels = [str(row["vans"]) for row in rows]
     fig = go.Figure(go.Bar(
         x=labels, y=[row["makespan"] for row in rows], width=.48,
-        marker_color=["#FA2A55" if row["vans"] == recommended else "#75859c" for row in rows],
+        marker_color=["#176d61" if row["vans"] == recommended else "#95aeba" for row in rows],
         text=[f'{row["makespan"]:.1f} min' if row["makespan"] is not None else "" for row in rows],
         textposition="outside", cliponaxis=False,
         hovertemplate="%{x} vans · %{y:.2f} min<extra></extra>"))
-    ymax = max((row["makespan"] or 0 for row in rows), default=0) or 1
+    deadline = rows[0].get("deadline", 0) if rows else 0
+    longest_run = max((row["makespan"] or 0 for row in rows), default=0)
+    # Keep bars readable when the deadline is far beyond the observed makespans.
+    deadline_in_view = 0 < deadline <= longest_run * 1.25
+    ymax = max(deadline if deadline_in_view else 0, longest_run, 1)
+    if deadline_in_view:
+        fig.add_hline(
+            y=deadline, line_color="#975a26", line_dash="dash",
+            annotation_text=f"{deadline:g} min deadline", annotation_position="top right",
+        )
     fig.update_layout(height=275, margin=dict(t=16, r=18, b=34, l=50),
-                      paper_bgcolor=MAP_BG, plot_bgcolor=MAP_BG,
+                      paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
                       xaxis=dict(title="Fleet size", type="category", fixedrange=True),
-                      yaxis=dict(title="Minutes", gridcolor="#303136", range=[0, ymax * 1.23], fixedrange=True),
-                      font=dict(color="#edeef1"))
+                      yaxis=dict(title="Minutes", gridcolor="#dce6ea", range=[0, ymax * 1.18], fixedrange=True),
+                      font=dict(family=CHART_FONT, color="#142d3b"))
     return fig

@@ -62,8 +62,8 @@ def render_road_controls(snap):
     selected = road_col.selectbox("Road", list(roads), key="road_selection")
     road = roads[selected]
     direction = "→" if snap["directed"] else "↔"
-    road_col.caption(f'{labels[road["u"]]} {direction} {labels[road["v"]]}')
     block_col.button("Close road", key="block_road", on_click=session.set_road, args=(True,),
                      disabled=road["blocked"], width="stretch")
     open_col.button("Reopen road", key="reopen_road", on_click=session.set_road, args=(False,),
                     disabled=not road["blocked"], width="stretch")
+    st.caption(f'{labels[road["u"]]} {direction} {labels[road["v"]]}')
