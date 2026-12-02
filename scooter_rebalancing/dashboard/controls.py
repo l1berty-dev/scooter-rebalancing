@@ -19,7 +19,6 @@ def render_sidebar():
                      format_func=lambda value: {"Shared v2": "Benchmark v2", "Internal": "Our demo scenarios",
                                                 "Imported JSON": "Uploaded case"}[value])
         if state.dataset == "Internal":
-            st.caption("Scenarios created by our team for demonstrations and stress tests. These are separate from the provided benchmark.")
             st.selectbox("Demonstration", SCENARIOS,
                          key="benchmark_choice", on_change=session.select_benchmark)
         elif state.dataset == "Shared v2":
@@ -27,7 +26,6 @@ def render_sidebar():
             st.selectbox("Provided case", cases,
                          key="shared_case", on_change=session.select_benchmark,
                          help="A fixed input supplied by the benchmark team: city, scooter stock, targets, vans, traffic and closures.")
-            st.caption("All 1,000 supplied cases are included. Their inputs are used unchanged.")
         st.selectbox("Algorithm", list(ALGORITHMS), key="algorithm", on_change=session.reset_run,
                      help="Our planner assigns transfers and finds paths. Hill climbing improves the initial greedy plan. Changing this restarts the case.")
         if state.dataset == "Internal":
@@ -39,8 +37,6 @@ def render_sidebar():
                     st.number_input("Reproducibility seed", step=1, key="config_seed",
                                     help="The same number generates the same city and initial stock. This is only for our generated scenarios; provided cases are fixed files.")
                     st.form_submit_button("Apply and restart", on_click=session.configure)
-        with st.expander("Upload a case file"):
-            st.file_uploader("Case JSON", type="json", key="uploaded_json", on_change=session.import_uploaded)
         if "error" in state:
             st.error(state.error)
 
@@ -76,9 +72,7 @@ def render_road_controls(snap):
     selected = road_col.selectbox("Road to close or reopen", list(roads), key="road_selection",
                                   format_func=lambda rid: f'{labels[roads[rid]["u"]]} {"→" if snap["directed"] else "↔"} {labels[roads[rid]["v"]]} ({rid})')
     road = roads[selected]
-    direction = "→" if snap["directed"] else "↔"
     block_col.button("Close road", key="block_road", on_click=session.set_road, args=(True,),
                      disabled=road["blocked"], width="stretch")
     open_col.button("Reopen road", key="reopen_road", on_click=session.set_road, args=(False,),
                     disabled=not road["blocked"], width="stretch")
-    st.caption(f'{labels[road["u"]]} {direction} {labels[road["v"]]}')

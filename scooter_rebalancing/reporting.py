@@ -95,3 +95,29 @@ def evaluated_solution(report):
     if not matches:
         return None, None, "The evaluator replay differs from this run. Download the report for its actual history."
     return solution, evaluation, ""
+
+
+PLAN_COLUMNS = ("Van", "Stop", "Station", "Action", "Scooters", "Time (min)", "Status")
+
+
+def allocation_plan(engine):
+    """Which van serves which station, how many scooters, and when: done, next or planned.
+
+    Future stops come from a copy of the engine run to the end, so the times include
+    scheduled closures and replans. The real engine is not advanced.
+    """
+    from copy import deepcopy
+
+    future = deepcopy(engine)
+    future.run()
+    names = {z["id"]: z.get("station_id") or z["name"] for z in engine.scenario["zones"]}
+    rows = []
+    for van, ahead in zip(engine.vans, future.vans):
+        done = len(van.services)
+        for index, service in enumerate(ahead.services):
+            status = "Done" if index < done else ("Next" if index == done else "Planned")
+            delta = service["delta"]
+            rows.append({"Van": van.id, "Stop": index + 1, "Station": names[service["zone"]],
+                         "Action": "Pick up" if delta > 0 else "Drop off", "Scooters": abs(delta),
+                         "Time (min)": round(service["time"], 2), "Status": status})
+    return rows

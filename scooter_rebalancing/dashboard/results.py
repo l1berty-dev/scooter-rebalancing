@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from ..engine import ALGORITHM_BY_TAG
-from ..reporting import ROUTE_COLUMNS, evaluated_solution, route_sheet_csv, route_sheet_rows
+from ..reporting import ROUTE_COLUMNS, route_sheet_csv, route_sheet_rows
 
 
 def _download_json(label, value, filename, key):
@@ -23,7 +23,7 @@ def render_route_sheets(engine):
     for sheet in report["route_sheets"]:
         van = sheet["van"]
         served = [row for row in rows if row["Van"] == van]
-        with st.expander(f'{van} · {len(served)} served stops'):
+        with st.expander(f'{van} · {len(served)} served stops', expanded=len(report["route_sheets"]) <= 2):
             st.caption(f'Completed roads: {sheet["km"]:.2f} km · {sheet["driving_minutes"]:.2f} min driving · '
                        f'Load {sheet["final_load"]}/10')
             if served:
@@ -40,21 +40,10 @@ def render_downloads(engine, snap):
     slug = re.sub(r"[^A-Za-z0-9._-]+", "_", report["scenario"]["name"]).strip("._") or "simulation"
     tag = next(tag for tag, name in ALGORITHM_BY_TAG.items() if name == report["algorithm"])
     prefix = f'{slug}.{tag}.t{report["time"]:g}'
-    with st.container():
-        st.caption(f'Snapshot at +{report["time"]:.2f} min. Deadline status: {report["metrics"]["deadline_status"]}.')
-        report["snapshot"] = snap
+    report["snapshot"] = snap
+    left, right, _ = st.columns([1, 1, 2])
+    with left:
         _download_json("Download report (JSON)", report, f"{prefix}.report.json", "download_report")
-        st.download_button("Download routes (CSV)", route_sheet_csv(report),
-                           file_name=f"{prefix}.routes.csv", mime="text/csv", key="download_routes", on_click="ignore")
-        case = report["scenario"].get("source_case")
-        if not isinstance(case, dict) or case.get("version") != 2:
-            return
-        _download_json("Download case (JSON)", case, f"{slug}.case.json", "download_case")
-        solution, evaluation, reason = evaluated_solution(report)
-        if reason:
-            st.caption(reason)
-        else:
-            st.success(f'Verified complete solution · {evaluation["distance_km"]:.2f} km · '
-                       f'{evaluation["makespan_minutes"]:.2f} min')
-            _download_json("Download solution (JSON)", solution, f"{prefix}.solution.json", "download_solution")
-            _download_json("Download evaluation (JSON)", evaluation, f"{prefix}.evaluation.json", "download_evaluation")
+    with right:
+        st.download_button("Download routes (CSV)", route_sheet_csv(report), file_name=f"{prefix}.routes.csv",
+                           mime="text/csv", key="download_routes", on_click="ignore")

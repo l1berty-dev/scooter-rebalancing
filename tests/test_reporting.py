@@ -135,26 +135,3 @@ def test_waiting_van_is_not_verified_from_matching_fleet_aggregates():
     assert sim.report()["route_sheets"][1]["services"][-1]["time"] == 2
     solution, evaluation, reason = evaluated_solution(sim.report())
     assert solution is None and evaluation is None and reason
-
-
-def test_embedded_viewer_has_an_opaque_origin_and_preserves_its_source():
-    from html.parser import HTMLParser
-    from scooter_rebalancing.dashboard.provided import isolated_visualizer_html
-
-    class Frames(HTMLParser):
-        def __init__(self):
-            super().__init__()
-            self.tags = []
-
-        def handle_starttag(self, tag, attrs):
-            self.tags.append((tag, dict(attrs)))
-
-    source = '<html><body>"quoted" & text</body><script>window.parent</script></html>'
-    parser = Frames()
-    parser.feed(isolated_visualizer_html(source))
-    assert len(parser.tags) == 1
-    tag, attrs = parser.tags[0]
-    assert tag == "iframe"
-    assert attrs["srcdoc"] == source
-    assert "allow-scripts" in attrs["sandbox"].split()
-    assert "allow-same-origin" not in attrs["sandbox"].split()

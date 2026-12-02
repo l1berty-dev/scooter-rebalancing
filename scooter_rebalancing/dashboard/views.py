@@ -5,7 +5,8 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
-from ..planner import CAPACITY
+from ..replay import prefilled_html, verify
+from ..reporting import PLAN_COLUMNS, allocation_plan
 from ..visuals import BALANCED, CLOSED_ROAD, DEFICIT, HEAVY_TRAFFIC, SURPLUS, fleet_chart, van_color
 from . import livemap, session
 from .controls import render_road_controls
@@ -14,10 +15,22 @@ from .results import render_downloads, render_route_sheets
 state = st.session_state
 
 
-def clock_label(snap):
-    start_hour = {"Morning": 7, "Daytime": 10, "Evening": 17, "Night": 22}[snap["period"]]
-    minute = int(start_hour * 60 + snap["time"] - snap["period_start"]) % 1440
-    return f"{minute // 60:02d}:{minute % 60:02d}"
+def _verification(engine):
+    """Evaluator check of a finished run, cached for reruns of the same state."""
+    key = (id(engine), round(engine.time, 9), len(engine.events), len(engine.manual_road_changes))
+    cached = state.get("verification")
+    if cached and cached[0] == key:
+        return cached[1]
+    result = None
+    if engine.finished:
+        try:
+            evaluation, case, solution, _ = verify(engine.report())
+            result = dict(evaluation=evaluation, html=prefilled_html(case, solution, engine.report()["reroutes"]),
+                          name=case["id"])
+        except (ValueError, KeyError) as exc:
+            result = dict(error=str(exc))
+    state.verification = (key, result)
+    return result
 
 
 def render_summary(snap):
@@ -26,42 +39,45 @@ def render_summary(snap):
     if mode == "Running" and not state.playing:
         mode = "Paused"
     makespan = metrics["makespan"]
-    completion = "Unavailable" if mode == "Stalled" else "Pending"
-    if makespan is not None:
-        completion = f"{makespan:.1f} min"
+    completion = "—" if makespan is None else f"{makespan:.1f} min"
     remaining = metrics["remaining_imbalance"]
     progress = int(round(metrics["progress"]))
     deadline_status = metrics["deadline_status"]
     st.html(f"""
-        <section class="run-summary" aria-label="Run summary">
+        <section class="run-summary" aria-label="Results">
             <div class="section-heading">
-                <h2>Run summary</h2>
+                <h2>Results</h2>
                 <span class="run-state state-{mode.lower()}">{mode}</span>
-            </div>
-            <div class="clock">
-                <p>City clock</p>
-                <strong>{clock_label(snap)}</strong>
-                <p>{escape(snap["period"])}, +{snap["time"]:.1f} min</p>
             </div>
             <div class="deficit">
                 <div class="deficit-heading"><span>Remaining deficit</span><strong>{remaining} scooters</strong></div>
                 <progress value="{progress}" max="100" aria-label="Deficit resolved"></progress>
-                <small>{progress}% resolved</small>
+                <small>{progress}% resolved · {metrics["replannings"]} replans</small>
             </div>
             <dl class="run-metrics">
-                <div><dt>Total van distance</dt><dd>{metrics["total_distance"]:.2f} km</dd></div>
-                <div><dt>Last van finishes</dt><dd>{completion}</dd></div>
-                <div><dt>Deadline</dt><dd>+{snap["deadline"]:g} min</dd></div>
-                <div><dt>Deadline status</dt><dd class="deadline-{deadline_status.lower()}">{deadline_status}</dd></div>
+                <div><dt>Metric 1 · last van finishes</dt><dd>{completion}</dd></div>
+                <div><dt>Metric 2 · total distance</dt><dd>{metrics["total_distance"]:.2f} km</dd></div>
+                <div><dt>Deadline +{snap["deadline"]:g} min</dt><dd class="deadline-{deadline_status.lower()}">{deadline_status}</dd></div>
             </dl>
-            <p class="run-details">{metrics["active_vans"]} / {len(snap["vans"])} active vans,
-                {metrics["replannings"]} replans</p>
         </section>
         """)
     if mode == "Stalled":
         st.warning("No more transfers are possible on the current roads.")
     if deadline_status == "Missed":
         st.warning(f'Deadline missed by {metrics["lateness_minutes"]:.2f} min.')
+    check = _verification(state.engine)
+    if check and "evaluation" in check:
+        result = check["evaluation"]
+        if result["complete"]:
+            st.success(f'✓ Checked by the shared benchmark evaluator: '
+                       f'{result["distance_km"]:.2f} km · {result["makespan_minutes"]:.2f} min')
+        else:
+            st.warning("The shared evaluator reports an incomplete solution.")
+        st.download_button("Replay in benchmark viewer (HTML)", check["html"], file_name=f'{check["name"]}.replay.html',
+                           mime="text/html", key="download_replay", on_click="ignore", width="stretch",
+                           help="The other team's visualizer with this run preloaded. Opens offline in any browser.")
+    elif check and "error" in check:
+        st.caption(f'Shared evaluator: {check["error"]}')
 
 
 def map_panel(snap):
@@ -82,8 +98,7 @@ def map_panel(snap):
                  format_func=lambda value: {"all": "All vans", "none": "Hide routes"}.get(value, value),
                  help="Show the remaining route of one van to read busy maps more easily.")
         livemap.render(session.map_html())
-        st.caption("Coloured lines are the routes still ahead; a dashed ring marks each van's next stop. "
-                   "The ten cells under a van show its load. Hover over a station, van or road for details.")
+        st.caption("Lines: routes still ahead · dashed rings: next stops · cells under a van: its load. Hover for details.")
         items = [f'<span><i class="swatch" style="background:{color}"></i>{label}</span>'
                  for label, color in (("Surplus +", SURPLUS), ("Deficit −", DEFICIT), ("Balanced", BALANCED))]
         items.extend([
@@ -98,29 +113,16 @@ def map_panel(snap):
         st.html('<div class="legend">' + ''.join(items) + '</div>')
 
 
-def fleet_table(snap):
-    zones = {z["id"]: z["name"] for z in snap["zones"]}
-    rows = []
-    for van in snap["vans"]:
-        edge = van["edge"]
-        location = f'{zones[edge["u"]]} → {zones[edge["v"]]}' if edge else zones[van["position"]]
-        rows.append({
-            "Van": van["id"],
-            "Status": van["status"],
-            "Location": location,
-            "Load": f'{van["load"]}/{CAPACITY}',
-            "Destination": zones.get(van["destination"], "—"),
-            "Distance (km)": round(van["distance"], 2),
-            "Elapsed (min)": round(van["elapsed"], 2),
-        })
-    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
-    with st.expander("Assigned stops and paths"):
-        for van in snap["vans"]:
-            st.markdown(f'**{van["id"]}**')
-            tasks = ' → '.join(f'{"Pick up" if op["delta"] > 0 else "Drop off"} {abs(op["delta"])} at '
-                               f'{zones[op["zone"]]}' for op in van["tasks"])
-            st.text(tasks or "No pending stops.")
-            st.caption("Path · " + (" → ".join(van["route"]) or "At rest"))
+def allocation_table():
+    rows = allocation_plan(state.engine)
+    if not rows:
+        st.caption("Every station already meets its target. No transfers are needed.")
+        return
+    st.caption("Which van serves which station and how many scooters it moves. "
+               "Times are minutes from the start and include scheduled closures.")
+    st.dataframe(pd.DataFrame(rows, columns=PLAN_COLUMNS), hide_index=True, width="stretch",
+                 height=min(38 + 35 * len(rows), 420),
+                 column_config={"Time (min)": st.column_config.NumberColumn(format="%.1f")})
 
 
 def event_table(snap):
@@ -145,15 +147,11 @@ def render_dispatch():
             render_road_controls(snap)
         with summary:
             render_summary(snap)
-    events = len(snap["events"])
-    vans, sheets, downloads, log = st.tabs(["Vans and cargo", "Route sheets", "Download results",
-                                             f"Event log ({events})"])
-    with vans:
-        st.caption(f'{snap["metrics"]["total_scooters"]} scooters in the simulation.')
-        fleet_table(snap)
+    plan, sheets, log = st.tabs(["Allocation plan", "Route sheets", f'Event log ({len(snap["events"])})'])
+    with plan:
+        allocation_table()
     with sheets:
         render_route_sheets(state.engine)
-    with downloads:
         render_downloads(state.engine, snap)
     with log:
         event_table(snap)

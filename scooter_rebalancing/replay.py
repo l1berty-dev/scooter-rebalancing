@@ -144,3 +144,9 @@ def prefilled_html(case, solution, reroutes, source=None):
     if index < 0:
         return html + loader
     return html[:index] + loader + html[index:]
+
+
+def verify(report):
+    """Check a finished run with the supplied evaluator. Returns (evaluation, case, solution) or raises."""
+    case, solution, note = replay_inputs(report)
+    return check(case, solution), case, solution, note

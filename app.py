@@ -7,7 +7,6 @@ import streamlit as st
 
 from scooter_rebalancing.dashboard import session, views
 from scooter_rebalancing.dashboard.controls import render_playback, render_sidebar
-from scooter_rebalancing.dashboard.provided import render_evaluation_guide, render_replay
 
 STYLESHEET = files("scooter_rebalancing.dashboard").joinpath("dashboard.css")
 
@@ -28,17 +27,12 @@ def main():
     st.markdown(f'<p class="case-meta">{escape(source)}<span>{escape(state.algorithm)}</span>'
                 f'<span>{len(scenario["starts"])} vans · {sum(z["current"] for z in scenario["zones"])} scooters</span></p>',
                 unsafe_allow_html=True)
-    dispatch, visualizer, fleet, evaluation = st.tabs(
-        ["Simulation", "Replay in benchmark visualizer", "Fleet comparison", "How we evaluate"])
+    dispatch, fleet = st.tabs(["Simulation", "Fleet comparison"])
     with dispatch:
         render_playback()
         st.fragment(run_every=0.7 if state.playing else None)(views.render_dispatch)()
-    with visualizer:
-        render_replay()
     with fleet:
         views.render_fleet_comparison()
-    with evaluation:
-        render_evaluation_guide()
 
 
 if __name__ == "__main__":

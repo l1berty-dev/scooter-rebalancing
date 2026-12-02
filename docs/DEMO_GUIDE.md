@@ -18,8 +18,13 @@ python -m streamlit run app.py --server.address 127.0.0.1
 
 Choose **Our demo scenarios**, then **Heavy traffic**, keeping the default seed 42. Open **Fleet comparison** and click **Compare fleets**. Two vans take 301.0 minutes and three take 245.9. Four and five both take 119.3 minutes, so four is the smallest fleet that meets the 180-minute deadline.
 
-## Replay a shared solution
+## Suggested demo order (3–4 minutes)
 
-After the closure demo, open **Replay in benchmark visualizer**. The viewer already holds the case, our solution and replan log. R03 turns red at minute 7 and V1 shows a ⟳ marker at Union Station. Press **Start**.
+1. **Benchmark case.** Choose **Benchmark v2** and a hard case, set speed to 10 min/s and press **Play**. The closures written in the case fire at minutes 2 and 7; the map marks them and shows ⟳ where a van replans.
+2. **Live closure.** Run the Road closure steps above. V1 keeps its eight scooters, finishes R02 and takes the detour.
+3. **Expected results.** Open **Allocation plan** and **Route sheets** under the map. The panel on the right shows metric 1 (last van finishes) and metric 2 (total distance).
+4. **Check and bonus.** Point to "Checked by the shared benchmark evaluator". Then open **Fleet comparison** on Heavy traffic.
 
-For a supplied case, choose **Benchmark v2** and **edge_closure_detour**, click **Run to end** and open the Replay tab. The evaluator reports a complete run with 8.00 minutes and 4.90 km, and v0 reroutes via X_C and C_D after X_D closes at minute 1. **Download replay (HTML)** keeps an offline copy in case the app cannot start.
+## Shared evaluator and viewer
+
+When a run finishes, the supplied evaluator replays it and the panel shows its distance and time. For edge_closure_detour it reports 8.00 minutes and 4.90 km, with v0 rerouting via X_C and C_D after X_D closes at minute 1. **Replay in benchmark viewer (HTML)** downloads the other team's visualizer with this run preloaded. Open it only if asked, or as an offline backup.
